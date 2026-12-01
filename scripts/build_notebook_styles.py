@@ -5,7 +5,10 @@ root = Path(__file__).resolve().parent.parent
 base = root / 'static/base.css'
 theme = root / 'static/notebook.css'
 (root / 'static/style.css').write_text(
-    base.read_text(encoding='utf-8') + '\n' + theme.read_text(encoding='utf-8') + '\n' + (root / 'static/dossier.css').read_text(encoding='utf-8') + '\n' + (root / 'static/experience.css').read_text(encoding='utf-8') + '\n' + (root / 'static/modern.css').read_text(encoding='utf-8'),
+    '\n'.join((root / 'static' / name).read_text(encoding='utf-8') for name in (
+        'base.css', 'notebook.css', 'dossier.css', 'experience.css', 'modern.css',
+        'pearl-tokens.css', 'pearl.css', 'notes.css',
+    )),
     encoding='utf-8',
 )
 print('Workbench V2 stylesheet rebuilt.')

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import io
+import html
 import json
 import os
 import secrets
+import re
 import threading
 import time
 import traceback
@@ -17,17 +19,45 @@ import core
 import ai_archive
 import project_dossier
 import app_version
-import major_records
 import workbench_v2
 import v22_services
 import project_requirements
 import report_generation
 import daily_organization
+import mcp_tools
+import notes
+import desktop_startup
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("PERSONAL_WORKBENCH_PORT", "18763"))
 TOKEN = secrets.token_urlsafe(32)
+MCP_TOKEN = secrets.token_urlsafe(32)
 STATIC = core.HERE / "static"
+
+APPEARANCE_OPTIONS = {
+    'theme': ('light', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'),
+    'density': ('regular', 'comfy', 'compact'),
+    'motion': ('full', 'reduced'),
+}
+
+
+def appearance_settings(data=None):
+    """Only presentation preferences; stored in the existing local settings table."""
+    if data is None:
+        try:
+            saved = json.loads(core.setting('appearance', '{}'))
+        except (TypeError, ValueError):
+            saved = {}
+        if not isinstance(saved, dict):
+            saved = {}
+        return {key: saved.get(key, values[0]) if saved.get(key) in values else values[0]
+                for key, values in APPEARANCE_OPTIONS.items()}
+    if not isinstance(data, dict) or set(data) != set(APPEARANCE_OPTIONS):
+        raise ValueError('外观设置字段不完整')
+    if any(data[key] not in values for key, values in APPEARANCE_OPTIONS.items()):
+        raise ValueError('外观设置选项无效')
+    core.put_setting('appearance', json.dumps(data, ensure_ascii=False))
+    return data
 
 
 def run_scheduled():
@@ -40,13 +70,21 @@ def run_scheduled():
         time.sleep(60)
 
 
+def desktop_busy():
+    jobs = core.one("SELECT 1 FROM ai_archive_jobs WHERE status IN ('排队中','运行中','取消中') LIMIT 1")
+    jobs = jobs or core.one("SELECT 1 FROM dossier_jobs WHERE status='整理中' LIMIT 1")
+    jobs = jobs or core.one("SELECT 1 FROM report_jobs WHERE status IN ('排队中','运行中','取消中') LIMIT 1")
+    return bool(jobs) or daily_organization.RUN_LOCK.locked()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PersonalWorkbench/2.0"
 
     def log_message(self, fmt, *args):
         try:
             with (core.DATA / "server.log").open("a", encoding="utf-8") as log:
-                log.write(f"{core.now()} {fmt % args}\n")
+                message = re.sub(r'([?&]token=)[^ &\"]+', r'\1[redacted]', fmt % args)
+                log.write(f"{core.now()} {message}\n")
         except OSError:
             pass
 
@@ -63,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'")
         if extra:
             for key, item in extra.items():
                 self.send_header(key, item)
@@ -114,14 +152,23 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/":
                 page = (STATIC / "index.html").read_text(encoding="utf-8").replace("__SESSION_TOKEN__", TOKEN).replace("__PRODUCT_VERSION__", app_version.VERSION)
+                page = page.replace('__APPEARANCE__', html.escape(json.dumps(appearance_settings()), quote=True))
                 return self.send_data(page, content_type="text/html; charset=utf-8")
             if path == '/app-icon.png':
                 return self.send_data((STATIC/'app-icon.png').read_bytes(),content_type='image/png')
-            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/style.css"):
+            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/task-reminders.js", "/agent-settings.js", "/gsap.min.js", "/style.css"):
                 mime = "text/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
                 return self.send_data((STATIC / path[1:]).read_bytes(), content_type=mime)
             if path == "/api/health":
                 return self.send_data({"app": "personal-workbench", "version": 2, "product_version":app_version.VERSION, "schema_version":app_version.SCHEMA_VERSION, "revision": app_version.REVISION, "installation": str(core.HERE), "data_dir": str(core.DATA)})
+            if path == '/api/appearance':
+                return self.send_data(appearance_settings())
+            if path == '/api/notes/image':
+                if not secrets.compare_digest(query.get('token', '').encode('utf-8'), TOKEN.encode('ascii')):
+                    return self.send_data({'error': '会话已失效，请刷新工作台'}, 403)
+                with notes.LOCK:
+                    body, mime = notes.image(query)
+                return self.send_data(body, content_type=mime)
             if path == '/api/requirements':
                 return self.send_data(project_requirements.list_items(query))
             if path in ('/api/requirements/export', '/api/requirements/template', '/api/requirements/errors'):
@@ -132,10 +179,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(body, content_type=project_requirements.XLSX_MIME,
                                       extra={'Content-Disposition': "attachment; filename*=UTF-8''" + urllib.parse.quote(name)})
             if path == '/api/desktop/busy':
-                jobs = core.rows("SELECT id,status FROM ai_archive_jobs WHERE status IN ('排队中','运行中','取消中')")
-                jobs += core.rows("SELECT id,status FROM dossier_jobs WHERE status='整理中'")
-                jobs += core.rows("SELECT id,status FROM report_jobs WHERE status IN ('排队中','运行中','取消中')")
-                return self.send_data({"busy": bool(jobs) or daily_organization.RUN_LOCK.locked()})
+                return self.send_data({"busy": desktop_busy()})
             if path == '/api/report-jobs':
                 return self.send_data(report_generation.list_jobs())
             if path == '/api/report-jobs/status':
@@ -153,6 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                           "goals": core.rows("SELECT * FROM goals ORDER BY week_start DESC,created_at DESC"),
                           "tasks": core.rows("SELECT * FROM tasks ORDER BY updated_at DESC"),
                           "carryover": core.carryover_state(),
+                          "task_reminder_schedule": core.task_reminder_settings(),
                           "logs": core.rows("SELECT * FROM logs ORDER BY event_date DESC,created_at DESC LIMIT 200"),
                           "project_items": core.rows("SELECT * FROM project_items ORDER BY updated_at DESC"),
                           "reports": core.rows("SELECT * FROM reports ORDER BY created_at DESC,rowid DESC"),
@@ -162,21 +207,11 @@ class Handler(BaseHTTPRequestHandler):
                           "auto_organize": daily_organization.settings(),
                           "portable_mode": core.PORTABLE_MODE, "data_dir": str(core.DATA),
                           "subtasks":core.rows('SELECT * FROM subtasks ORDER BY created_at,id'),
-                          "scratch_notes":core.rows('SELECT * FROM scratch_notes ORDER BY created_at DESC,id'),
-                          "product_version":app_version.VERSION}
+                          "scratch_notes":notes.home_notes(),
+                          "scratch_pending":notes.migration_pending(),
+                          "product_version":app_version.VERSION,
+                          "mcp_access": mcp_tools.settings(), "desktop_startup": desktop_startup.settings()}
                 return self.send_data(result)
-            if path == '/api/major':
-                return self.send_data(major_records.list_records())
-            if path == '/api/major/record':
-                return self.send_data(major_records.get(query.get('id','')))
-            if path == '/api/major/location':
-                return self.send_data(major_records.location(query.get('id','')))
-            if path == '/api/personal-files':
-                return self.send_data(major_records.personal_files(query.get('dir','')))
-            if path == '/api/major/download':
-                loc=major_records.location(query.get('id',''))
-                return self.send_data(Path(loc['full_path']).read_bytes(),content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                    extra={'Content-Disposition':"attachment; filename*=UTF-8''"+urllib.parse.quote(loc['file_name'])})
             if path == '/api/templates':
                 return self.send_data(v22_services.templates(query.get('project_id') or None))
             if path == '/api/reports/preview':
@@ -195,9 +230,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data({"month": month, "logs": core.month_logs(month, project_id),
                                        "tasks": core.month_task_activity(month, project_id)})
             if path == "/api/logs/export":
-                month = query.get("month", core.today()[:7])
-                body = core.month_logs_markdown(month, query.get("project_id", ""))
-                name = f"工作记录-{month}.md"
+                start, end = query.get('start'), query.get('end')
+                if not start or not end:raise ValueError('请明确选择导出的开始日期与结束日期')
+                body = core.range_logs_markdown(start, end, query.get("project_id", ""))
+                name = f"工作日志-{start}-至-{end}.md"
                 return self.send_data(body, content_type="text/markdown; charset=utf-8",
                                       extra={"Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(name)}"})
             if path == "/api/files":
@@ -256,7 +292,29 @@ class Handler(BaseHTTPRequestHandler):
             self.error(exc)
 
     def do_POST(self):
-        self.mutate()
+        if self.path == '/api/mcp/invoke':
+            self.invoke_mcp()
+        else:
+            self.mutate()
+
+    def invoke_mcp(self):
+        # The connector gets a dedicated local credential with access to this route only.
+        token = self.headers.get('X-WorkNotes-MCP', '')
+        if (self.headers.get('Host') != f'{HOST}:{PORT}' or self.headers.get('Origin') is not None
+                or self.headers.get('Sec-Fetch-Site') is not None or not token.isascii()
+                or not secrets.compare_digest(token, MCP_TOKEN)):
+            return self.send_data({'error': '工作笔记 MCP 连接校验失败，请重新连接'}, 403)
+        try:
+            if self.headers.get_content_type() != 'application/json':
+                raise ValueError('MCP 请求格式无效')
+            result = mcp_tools.invoke(json.loads(self.read_body(256 * 1024).decode('utf-8')))
+            self.send_data(result)
+        except PermissionError as exc:
+            self.send_data({'error': str(exc)}, 403)
+        except (ValueError, FileNotFoundError) as exc:
+            self.send_data({'error': str(exc)}, 400)
+        except Exception as exc:
+            self.error(exc)
 
     def do_PATCH(self):
         self.mutate()
@@ -272,17 +330,6 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/requirements/preview' and self.command == 'POST':
                 mapping = json.loads(query['mapping']) if 'mapping' in query else None
                 return self.send_data(project_requirements.preview(query.get('project_id',''), query.get('name',''), self.read_body(10*1024*1024), mapping,query.get('month')))
-            if path == "/api/folder-picker":
-                import tkinter as tk
-                from tkinter import filedialog
-                root = tk.Tk()
-                root.withdraw()
-                root.attributes("-topmost", True)
-                try:
-                    choice = filedialog.askdirectory(title="选择项目文件夹", mustexist=True, parent=root)
-                finally:
-                    root.destroy()
-                return self.send_data({"path": choice})
             if path == "/api/folders/list":
                 data = self.read_json()
                 return self.send_data(core.browse_folders(str(data.get("path") or "")))
@@ -293,9 +340,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/dossier/upload':
                 project_dossier.project(query.get('project_id',''))
                 return self.send_data(project_dossier.extract_upload(query.get('name',''),self.read_body()))
-            if path == '/api/major/import':
-                return self.send_data(major_records.import_file(query.get('name',''),self.read_body(16*1024*1024)))
             data = self.read_json() if self.command != "DELETE" else {}
+            if path.startswith('/api/notes/') and self.command == 'POST':
+                return self.send_data(notes.dispatch(path.rsplit('/', 1)[-1], data))
+            if path == '/api/task-reminders/status' and self.command == 'POST':
+                return self.send_data(core.task_reminder_state())
+            if path == '/api/task-reminders/settings' and self.command == 'POST':
+                return self.send_data(core.task_reminder_settings(data))
+            if path == '/api/task-reminders/ack' and self.command == 'POST':
+                return self.send_data(core.acknowledge_task_reminder(data))
             if path == '/api/reports/start' and self.command == 'POST':
                 return self.send_data(report_generation.start_report(data))
             if path == '/api/reports/manual' and self.command == 'POST':
@@ -314,24 +367,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(project_requirements.create_with_ai(data))
             if path == '/api/requirements/carryover' and self.command == 'POST':
                 return self.send_data(project_requirements.carryover(data))
-            if path == '/api/major' and self.command=='POST':
-                return self.send_data(major_records.create(data))
-            if path.startswith('/api/major/draft/') and self.command=='PATCH':
-                return self.send_data(major_records.draft(path.rsplit('/',1)[-1],data))
-            if path.startswith('/api/major/save/') and self.command=='POST':
-                return self.send_data(major_records.save_word(path.rsplit('/',1)[-1],data))
-            if path.startswith('/api/major/generate/') and self.command=='POST':
-                return self.send_data(major_records.generate(path.rsplit('/',1)[-1],data))
-            if path.startswith('/api/major/delete/') and self.command=='POST':
-                return self.send_data(major_records.delete(path.rsplit('/',1)[-1],data.get('expected_revision')))
-            if path == '/api/scratch' and self.command=='POST':
-                return self.send_data(workbench_v2.scratch(data))
-            if path.startswith('/api/scratch/convert/') and self.command=='POST':
-                return self.send_data(workbench_v2.convert(path.rsplit('/',1)[-1],data))
-            if path.startswith('/api/scratch/') and self.command=='PATCH':
-                return self.send_data(workbench_v2.scratch(data,path.rsplit('/',1)[-1]))
-            if path.startswith('/api/scratch/') and self.command=='DELETE':
-                return self.send_data(workbench_v2.delete_scratch(path.rsplit('/',1)[-1]))
             if path == '/api/subtasks' and self.command=='POST':
                 return self.send_data(workbench_v2.subtask(data))
             if path.startswith('/api/subtasks/') and self.command=='PATCH':
@@ -431,6 +466,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(daily_organization.save_settings(data))
             if path == "/api/organization/run" and self.command == "POST":
                 return self.send_data(daily_organization.run())
+            if path == '/api/appearance' and self.command == 'POST':
+                return self.send_data(appearance_settings(data))
+            if path == '/api/mcp/settings' and self.command == 'POST':
+                return self.send_data(mcp_tools.settings(data))
+            if path == '/api/mcp/config' and self.command == 'POST':
+                return self.send_data(mcp_tools.client_config())
+            if path == '/api/desktop/startup' and self.command == 'POST':
+                return self.send_data(desktop_startup.settings(data))
             if path == "/api/settings":
                 hour = int(data.get("archive_hour"))
                 if hour < 0 or hour > 23:
@@ -448,17 +491,37 @@ class Handler(BaseHTTPRequestHandler):
             self.error(exc)
 
 
-def main():
-    core.init_db()
-    major_records.recover()
-    report_generation.recover_jobs()
+def create_server():
+    global PORT
     server = ThreadingHTTPServer((HOST, PORT), Handler)
+    try:
+        core.init_db()
+        report_generation.recover_jobs()
+        notes.recover()
+    except BaseException:
+        server.server_close()
+        raise
+    PORT = server.server_port
+    return server
+
+
+def serve(server):
+    try:
+        mcp_tools.publish_endpoint(server.server_port, MCP_TOKEN)
+    except OSError as exc:
+        print(f'无法发布工作笔记 MCP 连接：{exc}')
+    desktop_startup.initialize()
     if os.environ.get('PERSONAL_WORKBENCH_DISABLE_SCHEDULER') != '1':
         threading.Thread(target=run_scheduled, daemon=True).start()
     try:
         server.serve_forever()
     finally:
         server.server_close()
+        mcp_tools.clear_endpoint(MCP_TOKEN)
+
+
+def main():
+    serve(create_server())
 
 
 if __name__ == "__main__":

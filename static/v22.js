@@ -1,11 +1,13 @@
 /* V2.2: explicit report periods, centralized templates and editable dossiers. */
-const V22={settingsTab:new URLSearchParams(location.search).get('tab')==='templates'?'templates':'models',templateKind:'weekly',templateProject:'',templates:null,templateDraft:null,templateOriginal:null,templateLoading:false,reportBusy:false};
+const V22={settingsTab:(['templates','reminders'].includes(new URLSearchParams(location.search).get('tab'))?new URLSearchParams(location.search).get('tab'):'models'),templateKind:'weekly',templateProject:'',templates:null,templateDraft:null,templateOriginal:null,templateLoading:false,reportBusy:false};
 const v22LegacySettings=settingsView,v22LegacyArchive=archiveView,v22LegacyProjects=projectsView,v22LegacyHandle=handleV2,v22LegacyPage=page;
 function v22TemplateDirty(){return V22.templateDraft!==null&&V22.templateDraft!==V22.templateOriginal}
 async function v22DiscardTemplate(){if(!v22TemplateDirty())return true;if(!(await v2Confirm('模板修改尚未保存。是否放弃修改后继续？')))return false;V22.templateDraft=null;V22.templateOriginal=null;return true}
-page=function(name){if(v22TemplateDirty()){void(async()=>{if(await v22DiscardTemplate())v22LegacyPage(name)})();return}if(V22.reportBusy){toast('报告正在生成，请等待完成');return}return v22LegacyPage(name)};
+page=function(name,notesConfirmed){if(v22TemplateDirty()){void(async()=>{if(await v22DiscardTemplate())v22LegacyPage(name,notesConfirmed)})();return}if(V22.reportBusy){toast('报告正在生成，请等待完成');return}return v22LegacyPage(name,notesConfirmed)};
 function v22Settings(){
-  const tabs=`<div class="settings-tabs" role="tablist" aria-label="设置分类">${[['models','模型设置'],['templates','模板设置'],['data','数据设置']].map(([id,text])=>`<button class="tab ${V22.settingsTab===id?'active':''}" role="tab" aria-selected="${V22.settingsTab===id}" data-action="v22-settings-tab" data-tab="${id}">${text}</button>`).join('')}</div>`;
+  const tabs=`<div class="settings-tabs" role="tablist" aria-label="设置分类">${[['models','模型设置'],['templates','模板设置'],['data','数据设置'],['reminders','工作时间与提醒'],['agent','启动与接入']].map(([id,text])=>`<button class="tab ${V22.settingsTab===id?'active':''}" role="tab" aria-selected="${V22.settingsTab===id}" data-action="v22-settings-tab" data-tab="${id}">${text}</button>`).join('')}</div>`;
+  if(V22.settingsTab==='reminders')return head('设置','')+tabs+taskReminderSettingsView();
+  if(V22.settingsTab==='agent')return head('设置','')+tabs+agentSettingsContent();
   const old=document.createElement('div');old.innerHTML=v22LegacySettings();
   if(V22.settingsTab!=='templates'){
     const sections=old.querySelectorAll('.settings-card');
@@ -32,7 +34,7 @@ projectsView=function(){
   const markup=v22LegacyProjects();const container=document.createElement('div');container.innerHTML=markup;
   const subtitle=container.querySelector('.page-head p');if(subtitle)subtitle.textContent='管理项目档案与需求清单，支持 Excel 导入导出。';
   const tabs=container.querySelector('.project-detail>.tabs');
-  if(state.projectTab==='文件'||state.personalFiles){if(tabs)tabs.innerHTML='<button class="outline-btn" data-action="v22-return-dossier">返回项目档案</button>';}
+  if(state.projectTab==='文件'){if(tabs)tabs.innerHTML='<button class="outline-btn" data-action="v22-return-dossier">返回项目档案</button>';}
   else if(tabs)tabs.innerHTML=['档案','需求'].map(tab=>`<button class="tab ${state.projectTab===tab?'active':''}" data-action="project-tab" data-tab="${tab}">${tab==='档案'?'项目档案':'需求管理'}</button>`).join('');
   return container.innerHTML;
 };
@@ -71,7 +73,7 @@ handleV2=async function(action,el){
   if(action==='v22-dossier-delete'){if(dossierDirty())throw new Error('请先保存或取消当前编辑');if(!(await v2Confirm('删除当前项目档案？项目及原始文件保留，删除前档案进入历史版本，可恢复。')))return true;state.archive=await api('/api/dossier/delete',{method:'POST',body:{project_id:state.project,expected_digest:state.archive.digest}});await load();toast('档案已删除，历史版本保留');return true}
   if(action==='v22-dossier-restore'){state.archive=await api('/api/dossier/restore',{method:'POST',body:{project_id:state.project,expected_digest:state.archive.digest}});await load();toast('已恢复删除前档案');return true}
   if(action==='v22-dossier-generate'){await v22GenerateDossier();return true}
-  if(action==='v22-return-dossier'){state.personalFiles=false;state.projectTab='档案';state.archive=null;render();return true}
+  if(action==='v22-return-dossier'){state.projectTab='档案';state.archive=null;render();return true}
   if(action==='close-modal'&&V22.reportBusy){toast('报告正在生成，请等待完成');return true}
   return v22LegacyHandle(action,el);
 };
@@ -98,7 +100,7 @@ document.addEventListener('submit',async e=>{
     if(!data.start||!data.end)throw new Error('请选择时间范围');
     if(data.end<data.start||data.end>localDate(new Date())||(parseDay(data.end)-parseDay(data.start))/86400000>365)throw new Error('请选择有效的时间范围，最多366天，结束日期不能晚于今天');
     if(!data.use_ai){state.manualReport={kind:data.kind,start:data.start,end:data.end,request_id:crypto.randomUUID()};state.report=null;state.reportEditing=true;state.reportDraft='';closeModal();render();document.getElementById('report-body')?.focus();return}
-    if(!form.dataset.reviewed){const p=await api('/api/reports/preview?'+qs({kind:data.kind,start:data.start,end:data.end}));if(data.use_ai&&!p.model)throw new Error('请先启用模型或选择事实底稿');if(data.use_ai&&p.cloud_blocked)throw new Error('包含仅本地项目，请使用本地模型或选择事实底稿');document.getElementById('v22-report-preview').innerHTML=`<div class="v22-generation-preview"><strong>${esc(data.start)} 至 ${esc(data.end)}（包含两端日期）</strong><p>${Object.entries(p.counts).map(([name,count])=>esc(name)+' '+count).join(' · ')}</p><p>${esc(p.template_origin)} · ${data.use_ai?esc(p.model.name)+(p.model.provider==='online'?'：确认后资料发送到所配置云端模型':'：本地处理'):'事实底稿，不调用模型'}</p><p class="hint">不预加载项目档案，遇到歧义仅查询相关术语片段；随手想法不能当作完成成果。${!data.use_ai&&p.template_origin!=='系统默认'?'事实底稿使用系统基础结构，不应用自定义模板。':''}</p></div>`;form.dataset.reviewed='yes';button.textContent='确认生成';return}
+    if(!form.dataset.reviewed){const p=await api('/api/reports/preview?'+qs({kind:data.kind,start:data.start,end:data.end}));if(data.use_ai&&!p.model)throw new Error('请先启用模型或选择事实底稿');if(data.use_ai&&p.cloud_blocked)throw new Error('包含仅本地项目，请使用本地模型或选择事实底稿');document.getElementById('v22-report-preview').innerHTML=`<div class="v22-generation-preview"><strong>${esc(data.start)} 至 ${esc(data.end)}（包含两端日期）</strong><p>${Object.entries(p.counts).map(([name,count])=>esc(name)+' '+count).join(' · ')}</p><p>${esc(p.template_origin)} · ${data.use_ai?esc(p.model.name)+(p.model.provider==='online'?'：确认后资料发送到所配置云端模型':'：本地处理'):'事实底稿，不调用模型'}</p><p class="hint">仅使用所选范围内的工作日志、待办及子事项、项目事项；不读取项目档案、目标或随手记录。${!data.use_ai&&p.template_origin!=='系统默认'?'事实底稿使用系统基础结构，不应用自定义模板。':''}</p></div>`;form.dataset.reviewed='yes';button.textContent='确认生成';return}
     V22.reportBusy=true;form.querySelectorAll('input,select').forEach(x=>x.disabled=true);button.textContent='正在提交…';form.dataset.requestId??=crypto.randomUUID();data.request_id=form.dataset.requestId;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
     try{const job=await api('/api/reports/start',{method:'POST',body:data,signal:controller.signal});closeModal();reportJobSubmitted(job);toast('已在后台生成，可继续使用其他功能')}finally{clearTimeout(timer)}

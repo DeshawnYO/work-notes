@@ -1,15 +1,11 @@
-"""Local, allowlisted HTML, embedded images, and editable DOCX conversion.
-
-No external image fetching: screenshots live in the database and DOCX itself.
-"""
+"""Local rich text, embedded images and conversion to Markdown."""
 from __future__ import annotations
 import base64
 import html
 import io
 import re
-import zipfile
 from html.parser import HTMLParser
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 TAGS = {'p','div','br','h1','h2','h3','h4','h5','h6','strong','b','em','i','u','s','del',
         'ul','ol','li','blockquote','a','table','thead','tbody','tr','td','th','img','span','pre','code','hr'}
@@ -114,163 +110,75 @@ def plain(value):
     return walk(Tree(value).root).strip()
 
 
-def to_docx(container,value):
-    from docx.shared import Inches
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-    from docx.opc.constants import RELATIONSHIP_TYPE as RT
-    from PIL import Image
+def to_markdown(value):
+    """Convert captured rich text without fetching images or changing the legacy source."""
+    def raw(node):
+        return node if isinstance(node, str) else ''.join(map(raw, node.children))
 
-    def inline(p,node,marks=None):
-        marks=dict(marks or {})
-        if isinstance(node,str):
-            r=p.add_run(node)
-            for key,val in marks.items(): setattr(r,key,val)
-            return
-        tag=node.tag; style=node.attrs.get('style','')
-        if tag in ('b','strong') or 'font-weight' in style: marks['bold']=True
-        if tag in ('i','em') or 'font-style:italic' in style: marks['italic']=True
-        if tag=='u' or 'underline' in style: marks['underline']=True
-        if tag=='br': p.add_run().add_break(); return
-        if tag=='img':
-            data=image_bytes(node.attrs['src'])
-            with Image.open(io.BytesIO(data)) as img:
-                width=img.width
-                if img.format not in ('PNG','JPEG','GIF','BMP','TIFF'):
-                    buf=io.BytesIO(); img.convert('RGB').save(buf,format='PNG'); data=buf.getvalue()
-            requested=int(node.attrs.get('width',width))
-            p.add_run().add_picture(io.BytesIO(data),width=Inches(min(6.25,requested/96)))
-            return
-        if tag=='a' and node.attrs.get('href'):
-            link=OxmlElement('w:hyperlink'); link.set(qn('r:id'),p.part.relate_to(node.attrs['href'],RT.HYPERLINK,is_external=True))
-            temp=p.add_run()
-            for c in node.children: inline(p,c,marks)
-            idx=list(p._p).index(temp._r)
-            for item in list(p._p)[idx+1:]:
-                p._p.remove(item); link.append(item)
-            p._p.remove(temp._r); p._p.append(link); return
-        for c in node.children: inline(p,c,marks)
+    def render(node, depth=0):
+        if isinstance(node, str):
+            return re.sub(r'([\\`*_\[\]<>])', r'\\\1', node)
+        tag = node.tag
+        if tag == 'img':
+            src = re.sub(r'\s+', '', node.attrs.get('src', ''))
+            if re.fullmatch(r'data:image/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+', src):
+                alt = node.attrs.get('alt', '图片').replace(']', '').replace('\n', ' ')
+                return f'![{alt}]({src})'
+            return '[图片]'
+        if tag == 'pre':
+            text = raw(node).strip('\n')
+            fence = '`' * max(3, 1 + max((len(run) for run in re.findall(r'`+', text)), default=0))
+            return f'\n\n{fence}\n{text}\n{fence}\n\n'
+        if tag in ('ol', 'ul'):
+            lines = []
+            for index, item in enumerate((c for c in node.children if getattr(c, 'tag', '') == 'li'), 1):
+                label = f'{index}. ' if tag == 'ol' else '- '
+                text = ''.join(render(c, depth + 1) for c in item.children if getattr(c, 'tag', '') not in ('ul', 'ol')).strip()
+                lines.append('  ' * depth + label + text.replace('\n', '\n' + '  ' * (depth + 1)))
+                lines.extend(render(c, depth + 1).strip('\n') for c in item.children if getattr(c, 'tag', '') in ('ul', 'ol'))
+            return '\n\n' + '\n'.join(lines) + '\n\n'
+        if tag == 'table':
+            rows = []
+            def collect(value):
+                if not isinstance(value, Node):
+                    return
+                if value.tag == 'tr':
+                    rows.append([''.join(render(c) for c in cell.children).strip().replace('\n', ' ').replace('|', '\\|')
+                                 for cell in value.children if getattr(cell, 'tag', '') in ('td', 'th')])
+                else:
+                    for child in value.children:
+                        collect(child)
+            collect(node)
+            width = max(map(len, rows), default=0)
+            if not width:
+                return ''
+            rows.insert(1, ['---'] * width)
+            return '\n\n' + '\n'.join('| ' + ' | '.join(row + [''] * (width - len(row))) + ' |' for row in rows) + '\n\n'
+        body = ''.join(render(child, depth) for child in node.children)
+        if tag in ('p', 'div'):
+            return body + '\n\n'
+        if tag == 'br':
+            return '\n'
+        if tag == 'hr':
+            return '\n\n---\n\n'
+        if re.fullmatch(r'h[1-6]', tag):
+            return '\n\n' + '#' * int(tag[1]) + ' ' + body.strip() + '\n\n'
+        if tag == 'blockquote':
+            return '\n\n' + '\n'.join('> ' + line for line in body.strip().splitlines()) + '\n\n'
+        if tag == 'a':
+            href = node.attrs.get('href', '')
+            if re.match(r'^(https?://|mailto:|#)', href, re.I):
+                return f'[{body}]({quote(href, safe=":/?&=%#+@")})'
+        if tag == 'code':
+            code = raw(node).replace('\n', ' ')
+            fence = '`' * (1 + max((len(run) for run in re.findall(r'`+', code)), default=0))
+            return fence + (' ' if '`' in code else '') + code + (' ' if '`' in code else '') + fence
+        style = node.attrs.get('style', '')
+        for applies, marker in ((tag in ('strong', 'b') or 'font-weight:' in style, '**'),
+                                (tag in ('em', 'i') or 'font-style:' in style, '*'),
+                                (tag in ('del', 's') or 'line-through' in style, '~~')):
+            if applies and body.strip():
+                body = marker + body.strip() + marker
+        return body
 
-    blocks={'p','div','h1','h2','h3','h4','h5','h6','blockquote','pre'}
-    def children(target,node):
-        pending=[]
-        def flush():
-            if pending:
-                p=target.add_paragraph()
-                for c in pending: inline(p,c)
-                pending.clear()
-        for child in node.children:
-            if isinstance(child,str):
-                if child.strip(): pending.append(child)
-                continue
-            tag=child.tag
-            if tag in blocks:
-                flush()
-                if tag=='div' and any(isinstance(c,Node) and c.tag in blocks|{'table','ul','ol'} for c in child.children): children(target,child); continue
-                p=target.add_paragraph(style='Heading '+str(min(4,int(tag[1]))) if re.fullmatch('h[1-6]',tag) else 'Normal')
-                if tag=='blockquote': p.paragraph_format.left_indent=Inches(.3)
-                for c in child.children: inline(p,c)
-            elif tag in ('ul','ol'):
-                flush(); add_list(target,child,0)
-            elif tag=='table':
-                flush(); add_table(target,child)
-            elif tag=='hr':
-                flush(); target.add_paragraph('────────────────')
-            else: pending.append(child)
-        flush()
-
-    def add_list(target,node,depth):
-        for li in node.children:
-            if not isinstance(li,Node) or li.tag!='li': continue
-            p=target.add_paragraph(style='List Number' if node.tag=='ol' else 'List Bullet')
-            p.paragraph_format.left_indent=Inches(.25+.2*depth)
-            for c in li.children:
-                if isinstance(c,Node) and c.tag in ('ul','ol'): add_list(target,c,depth+1)
-                else: inline(p,c)
-
-    def add_table(target,node):
-        def rows(n):
-            result=[]
-            for c in n.children:
-                if isinstance(c,Node):
-                    if c.tag=='tr': result.append(c)
-                    elif c.tag in ('thead','tbody'): result.extend(rows(c))
-            return result
-        table_rows=rows(node)
-        if not table_rows: return
-        occupied={}; placements=[]; maxcol=0
-        for ri,row in enumerate(table_rows):
-            col=0
-            for cell in (c for c in row.children if isinstance(c,Node) and c.tag in ('td','th')):
-                while (ri,col) in occupied: col+=1
-                rs=int(cell.attrs.get('rowspan',1)); cs=int(cell.attrs.get('colspan',1))
-                placements.append((ri,col,rs,cs,cell))
-                for r in range(ri,ri+rs):
-                    for c in range(col,col+cs): occupied[r,c]=True
-                col+=cs; maxcol=max(maxcol,col)
-        if maxcol>30 or len(table_rows)>1000: raise ValueError('表格过大，请拆分后保存')
-        total=max((r+rs for r,c,rs,cs,cell in placements),default=len(table_rows))
-        table=target.add_table(rows=total,cols=maxcol); table.style='Table Grid'; table.autofit=True
-        for r,c,rs,cs,node in placements:
-            cell=table.cell(r,c)
-            if rs>1 or cs>1: cell=cell.merge(table.cell(r+rs-1,c+cs-1))
-            children(cell,node)
-            while len(cell.paragraphs)>1 and not cell.paragraphs[0].text and not cell.paragraphs[0]._p.xpath('.//w:drawing'):
-                first=cell.paragraphs[0]._p; first.getparent().remove(first)
-            if node.tag=='th':
-                for p in cell.paragraphs:
-                    for run in p.runs: run.bold=True
-    children(container,Tree(clean(value)).root)
-
-
-def import_docx(data):
-    from docx import Document
-    from docx.oxml.ns import qn
-    if len(data)>16*1024*1024: raise ValueError('导入文件不能超过 16 MB')
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        if sum(i.file_size for i in z.infolist())>64*1024*1024: raise ValueError('Word 解压内容过大')
-    doc=Document(io.BytesIO(data))
-    def run_html(r):
-        parts=[]
-        for elem in r.iter():
-            if elem.tag==qn('w:t'): parts.append(html.escape(elem.text or ''))
-            elif elem.tag==qn('w:br'): parts.append('<br>')
-            elif elem.tag==qn('w:tab'): parts.append('　')
-            elif elem.tag.endswith('}blip'):
-                rid=elem.get(qn('r:embed')); part=doc.part.related_parts.get(rid)
-                if part:
-                    parts.append('<img src="data:'+part.content_type+';base64,'+base64.b64encode(part.blob).decode()+'">')
-        out=''.join(parts)
-        for prop,tag in [('b','strong'),('i','em'),('u','u')]:
-            if r.find('.//'+qn('w:'+prop)) is not None: out='<'+tag+'>'+out+'</'+tag+'>'
-        return out
-    def blocks(parent):
-        output=[]
-        for elem in parent:
-            if elem.tag==qn('w:p'):
-                style=elem.find('./'+qn('w:pPr')+'/'+qn('w:pStyle'))
-                st=style.get(qn('w:val'),'') if style is not None else ''
-                tag='h'+st[-1] if re.fullmatch(r'Heading[1-6]',st) else 'p'
-                content=[]
-                for child in elem:
-                    if child.tag==qn('w:r'): content.append(run_html(child))
-                    elif child.tag==qn('w:hyperlink'):
-                        rel=doc.part.rels.get(child.get(qn('r:id')))
-                        text=''.join(run_html(r) for r in child if r.tag==qn('w:r'))
-                        content.append('<a href="'+html.escape(rel.target_ref,quote=True)+'">'+text+'</a>' if rel else text)
-                val='<'+tag+'>'+''.join(content)+'</'+tag+'>'
-                num=elem.find('./'+qn('w:pPr')+'/'+qn('w:numPr'))
-                if num is not None or st.startswith('List'): val='<ol><li>'+''.join(content)+'</li></ol>' if 'Number' in st else '<ul><li>'+''.join(content)+'</li></ul>'
-                output.append(val)
-            elif elem.tag==qn('w:tbl'):
-                table=[]
-                for row in elem.findall(qn('w:tr')):
-                    cells=[]
-                    for cell in row.findall(qn('w:tc')):
-                        span=cell.find('./'+qn('w:tcPr')+'/'+qn('w:gridSpan'))
-                        cs=' colspan="'+span.get(qn('w:val'),'1')+'"' if span is not None else ''
-                        cells.append('<td'+cs+'>'+blocks(cell)+'</td>')
-                    table.append('<tr>'+''.join(cells)+'</tr>')
-                output.append('<table>'+''.join(table)+'</table>')
-        return ''.join(output)
-    return clean(blocks(doc.element.body))
+    return re.sub(r'\n{3,}', '\n\n', render(Tree(value).root)).strip() + '\n'

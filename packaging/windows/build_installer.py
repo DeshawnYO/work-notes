@@ -1,6 +1,6 @@
 """Build a clean offline Windows installer without copying private data/projects."""
 from pathlib import Path
-import hashlib,importlib,importlib.metadata,json,shutil,subprocess,sys,re
+import hashlib,json,shutil,subprocess,sys,re
 from datetime import datetime
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
@@ -14,20 +14,22 @@ def main():
     stage=ROOT/('build/windows-app-'+app_version.VERSION+'-'+datetime.now().strftime('%Y%m%d-%H%M%S'))
     stage.mkdir(parents=True,exist_ok=False)
     backend=stage/'backend';backend.mkdir(exist_ok=True)
-    for name in ('core.py','server.py','ai_archive.py','project_dossier.py','desktop_backend.py','data_storage.py','app_version.py','v2_data.py','richtext.py','major_records.py','workbench_v2.py','v22_services.py','default_templates.py','project_requirements.py','report_generation.py','daily_organization.py'):
+    for name in ('core.py','server.py','ai_archive.py','project_dossier.py','desktop_backend.py','data_storage.py','app_version.py','v2_data.py','richtext.py','notes.py','workbench_v2.py','v22_services.py','default_templates.py','project_requirements.py','report_generation.py','daily_organization.py','mcp_bridge.py','mcp_tools.py','desktop_startup.py'):
         shutil.copy2(ROOT/name,backend/name)
-    for name in ('static','vendor'):
-        shutil.copytree(ROOT/name,backend/name,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+    static = backend / 'static'
+    static.mkdir()
+    for name in ('index.html', 'app-icon.png', 'style.css', 'app.js', 'v2.js', 'v22.js',
+                 'v23.js', 'v25.js', 'report-jobs.js', 'appearance.js', 'pearl.js',
+                 'workspace.js', 'notes.js', 'task-reminders.js', 'agent-settings.js', 'gsap.min.js'):
+        shutil.copy2(ROOT / 'static' / name, static / name)
+    shutil.copytree(ROOT / 'vendor', backend / 'vendor',
+                    ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     (backend/'installed.marker').write_text('Work Notes installed application. Data lives outside this directory.\n',encoding='utf-8')
-    runtime=backend/'runtime'
-    if not runtime.exists():build_portable.copy_runtime(runtime)
-    site=runtime/'Lib/site-packages'
-    for module_name,dist_name in (('openpyxl','openpyxl'),('et_xmlfile','et_xmlfile'),('xlrd','xlrd')):
-        mod=importlib.import_module(module_name);source=Path(mod.__file__).resolve().parent
-        shutil.copytree(source,site/source.name,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
-        metadata=Path(importlib.metadata.distribution(dist_name)._path)
-        shutil.copytree(metadata,site/metadata.name,dirs_exist_ok=True)
-    for name in ('work-notes.ico','work-notes.png'):shutil.copy2(ROOT/'assets/brand'/name,stage/name)
+    versions=build_portable.copy_runtime(backend/'runtime')
+    shutil.copy2(ROOT/'assets/brand/work-notes.ico', stage/'work-notes.ico')
+    # A content-addressed shortcut icon avoids stale Shell images across upgrades.
+    brand_icon_name='work-notes-'+hashlib.sha256((stage/'work-notes.ico').read_bytes()).hexdigest()[:16]+'.ico'
+    shutil.copy2(stage/'work-notes.ico',stage/brand_icon_name)
     tools=ROOT/'build/tools/webview2'
     for name in ('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll'):
         shutil.copy2(tools/name,stage/name)
@@ -44,14 +46,31 @@ def main():
         str(generated)],check=True)
     generated.unlink()
     (stage/'工作笔记.exe.config').write_text('''<?xml version="1.0" encoding="utf-8"?><configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.6.2"/></startup></configuration>''',encoding='utf-8')
-    notice=f'''工作笔记 {app_version.VERSION}\n\n适用 Windows 10（1607及以上）/11 64位。\nV2.5：窗口标题同步产品版本；昨日未完成事项顺延后从昨日记录移除；四象限支持拖动；侧栏悬停显示展开/收起按钮。每日整理默认关闭，可选择项目、查看集中结果并手动执行；保留人工档案及历史整理结果。图标更新为绿色圆形的小狗与小黄鸭，圆形外透明，无白色矩形外框。\n数据结构迁移8只新增整理记录与默认关闭设置，保留原数据。\n报告先总结工作事项，不预加载完整档案；有歧义时仅查询相关片段。后台生成显示状态，可继续使用其他功能，支持取消及失败重试。\n新增每项目按月独立需求管理：首行新增、完整需求描述、类型/状态/优先级下拉修改、系统与板块历史值选择、上月未完成需求递延、Excel预览导入导出。\n“一句话需求”携带明确JSON字段规范与示例，兼容常见模型返回，补齐可选字段后自动入表；保留原句及待确认建议，遵守项目仅本地处理限制。\n保留项目档案、工作记录、工作报告、重大汇报 Word 归档和个人待办。团队共享不在本版范围。\n安装包包含 Python 和离线 WebView2 运行环境，基础功能无需联网。\n首次启动需选择程序目录之外的数据存储文件夹。可创建新数据、打开已有数据或迁移旧版 data 文件夹。\n升级前同时备份数据库和项目文件。数据结构迁移7新增后台报告任务表，保留旧报告及来源。迁移6增加月度、系统/板块及提出时间，按创建月份保存旧需求并映射枚举，原字段与历史保留；旧版不能按新字段继续维护。回退前另行保存新需求和升级前备份。\n正式 Word 保存在项目目录；数据库备份不含项目 Word 与档案。\n升级和卸载程序不会删除数据目录。关闭窗口后驻留系统托盘，右键可完整退出。\n联网模型由使用者配置 API Key。本地模型需另行安装 Ollama 及模型。\n本安装包不含制作者的个人记录、项目材料或密钥。\n源码和独立数据流程已验证；实际安装升级、真实模型效果与新电脑离线运行未验收。\n'''
+    notice=f"""工作笔记 {app_version.VERSION}
+
+适用 Windows 10（1607 及以上）及 Windows 11 x64。
+安装需 Microsoft Edge WebView2 Runtime。若此电脑尚未安装，请先通过 Microsoft 安装。
+已有 WebView2 的电脑可离线安装工作笔记。
+
+原「工作记录」更名为「工作日志」。随手记录自动显示本机文件树，文件按点击预览，可在选定目录新建 Markdown。
+原「工作汇报」入口及会议录音、转写、汇报编辑与 Word 归档功能已下线。
+已有历史数据库记录、录音和 Word 归档保留。周报与月报继续使用「工作报告」。
+跨天未完成待办主动放弃顺延后停止提醒。可在「设置 / 工作时间与提醒」开启下班前提醒。
+
+升级前先退出旧程序并备份数据库、外部笔记、录音和项目文件。
+从旧版升级时，原首页随手记转为 Markdown，直接显示在随手记录的文件树中。
+数据库备份不含外部目录和 Markdown 文件。卸载保留应用数据目录。
+本安装包只包含程序和依赖。
+"""
     (stage/'安装说明.txt').write_text(notice,encoding='utf-8-sig')
     for notice_name in ('LICENSE','NOTICE.md'):
         shutil.copy2(ROOT/notice_name,stage/notice_name)
     licenses=stage/'第三方许可';licenses.mkdir(exist_ok=True)
+    for license_file in (ROOT/'static/licenses').glob('*'):
+        if license_file.is_file():shutil.copy2(license_file,licenses/license_file.name)
     if (tools/'LICENSE.txt').exists():shutil.copy2(tools/'LICENSE.txt',licenses/'WebView2-SDK.txt')
     shutil.copy2(backend/'runtime/LICENSE.txt',licenses/'Python.txt')
-    (licenses/'说明.txt').write_text('运行环境依赖的许可证和包元数据位于 backend/runtime/Lib/site-packages/*dist-info。WebView2 运行环境由微软原始签名安装程序安装，遵循其许可条款。\n',encoding='utf-8')
+    (licenses/'说明.txt').write_text('运行环境依赖的许可证和包元数据位于 backend/runtime/Lib/site-packages/*dist-info。WebView2 运行环境由用户从 Microsoft 获取，遵循其许可条款。\n',encoding='utf-8')
     # Fail closed if a future change accidentally adds private databases or project folders.
     for file in stage.rglob('*'):
         if file.suffix.lower() in ('.sqlite','.sqlite3','.db') or file.name in ('portable.marker','projects','data'):
@@ -60,13 +79,14 @@ def main():
               for file in sorted(stage.rglob('*')) if file.is_file()}
     output.mkdir(parents=True,exist_ok=True)
     (output/'程序文件清单.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
-    (output/'构建信息.json').write_text(json.dumps({'version':app_version.VERSION,'revision':app_version.REVISION,'schema_version':app_version.SCHEMA_VERSION,'stage':str(stage),'python':sys.version,'source_commit':None,'dependencies':{name:importlib.metadata.version(name) for _,name in build_portable.DEPENDENCIES}},ensure_ascii=False,indent=2),encoding='utf-8')
+    (output/'构建信息.json').write_text(json.dumps({'version':app_version.VERSION,'revision':app_version.REVISION,'schema_version':app_version.SCHEMA_VERSION,'stage':str(stage),'python':sys.version,'source_commit':None,'dependencies':versions},ensure_ascii=False,indent=2),encoding='utf-8')
     if '--stage-only' in sys.argv:
         print(json.dumps({'stage':str(stage),'installer_rebuilt':False},ensure_ascii=False));return
     with (output/'构建日志.txt').open('w',encoding='utf-8') as log:
         subprocess.run([str(ROOT/'build/tools/Inno/ISCC.exe'),'/DAppSource='+str(stage),'/DOutputPath='+str(output),
             '/DProductVersion='+app_version.VERSION,
-            '/DWebViewInstaller='+str(ROOT/'build/downloads/MicrosoftEdgeWebView2RuntimeInstallerX64.exe'),str(ROOT/'packaging/windows/work-notes.iss')],check=True,stdout=log,stderr=subprocess.STDOUT)
+            '/DBrandIconName='+brand_icon_name,
+            str(ROOT/'packaging/windows/work-notes.iss')],check=True,stdout=log,stderr=subprocess.STDOUT)
     print(json.dumps({'stage':str(stage),'output':str(output),'private_data_included':False},ensure_ascii=False))
 
 if __name__=='__main__':main()

@@ -1,0 +1,215 @@
+/* Pearl Glass interactions, adapted from scaffold-master (MIT), commit 577079e9.
+   Its GSAP timing/easing and material vocabulary are retained; business handlers stay in app/v2*.js. */
+(() => {
+  const appearance = WorkNotesAppearance;
+  const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  const skip = () => reducedQuery.matches || appearance.value.motion === 'reduced' || document.hidden || !window.gsap;
+  const ease = { reveal: 'expo.out', glide: 'power4.out', exit: 'power2.in', settle: 'back.out(1.6)' };
+  const themes = [['light','珍珠浅色'],['dark','曜石深色'],['ocean','雾蓝'],['forest','森林'],['sand','暖砂'],['garden','花园手记'],['auto','跟随系统']];
+  let appearanceNotice = '';
+  const segmented = (key, options) => `<div class="pearl-segmented" role="group" aria-label="${key === 'density' ? '内容密度' : '动态效果'}">${options.map(([value, label]) => `<button type="button" data-action="pearl-preference" data-key="${key}" data-value="${value}" aria-pressed="${appearance.value[key] === value}">${label}</button>`).join('')}</div>`;
+  function appearanceContent() {
+    return `<div class="pearl-appearance"><section class="panel"><h2>选择你的工作空间</h2><p class="hint">主题立即生效，外观偏好随工作台数据保存在本机。</p><div class="pearl-theme-grid" role="radiogroup" aria-label="界面主题">${themes.map(([id, label]) => `<button type="button" class="pearl-theme-card" role="radio" aria-checked="${appearance.value.theme === id}" tabindex="${appearance.value.theme === id ? '0' : '-1'}" data-action="pearl-theme" data-theme="${id}" aria-label="${label}"><span class="pearl-theme-preview" data-preview="${id}" aria-hidden="true"><span class="pearl-preview-rail"><i></i><i></i><i></i></span><span class="pearl-preview-main"><i></i><b></b><em></em></span></span><span>${label}<span class="pearl-theme-check" aria-hidden="true">✓</span></span></button>`).join('')}</div><p class="hint" style="margin-top:16px">跟随系统会随操作系统自动切换浅色与深色。</p></section><section class="panel"><div class="pearl-preference"><div><strong>内容密度</strong><p class="hint">调整列表间距、卡片留白与控件高度。</p></div>${segmented('density',[['comfy','宽松'],['regular','标准'],['compact','紧凑']])}</div><div class="pearl-preference"><div><strong>动态效果</strong><p class="hint">页面入场、导航滑动、按钮反馈与弹窗展开。系统的减少动态效果设置始终优先。</p></div>${segmented('motion',[['full','完整动效'],['reduced','减少动效']])}</div></section><p class="hint" id="pearl-preference-status" role="status">${esc(appearanceNotice)}</p></div>`;
+  }
+  const legacySettings = settingsView;
+  settingsView = function() {
+    const view = document.createElement('div');
+    view.innerHTML = legacySettings();
+    const tabs = view.querySelector('.settings-tabs');
+    tabs?.insertAdjacentHTML('beforeend', `<button class="tab ${V22.settingsTab === 'appearance' ? 'active' : ''}" role="tab" aria-selected="${V22.settingsTab === 'appearance'}" data-action="v22-settings-tab" data-tab="appearance">外观设置</button>`);
+    if (V22.settingsTab === 'appearance') {
+      [...view.children].forEach(child => { if (!child.matches('.page-head,.settings-tabs')) child.remove(); });
+      view.insertAdjacentHTML('beforeend', appearanceContent());
+    }
+    return view.innerHTML;
+  };
+  const initialTab = new URLSearchParams(location.search).get('tab');
+  if (initialTab === 'appearance') V22.settingsTab = 'appearance';
+
+  const legacyHandle = handleV2;
+  handleV2 = async function(action, el) {
+    if (action === 'pearl-theme' || action === 'pearl-preference') {
+      const patch = action === 'pearl-theme' ? { theme: el.dataset.theme } : { [el.dataset.key]: el.dataset.value };
+      appearance.update(patch);
+      appearanceNotice = '正在保存外观偏好…';
+      syncAppearanceControls();
+      try { await appearance.persist(); appearanceNotice = '外观偏好已保存在本机。'; }
+      catch { appearanceNotice = '外观已应用，但保存失败，请重新选择以重试。'; }
+      const status = document.getElementById('pearl-preference-status'); if (status) status.textContent = appearanceNotice;
+      return true;
+    }
+    if (action === 'pearl-open-appearance') {
+      // Enter through existing navigation guards before changing the settings tab.
+      if (state.page === 'settings') await legacyHandle('v22-settings-tab', { dataset: { tab: 'appearance' } });
+      else { V22.settingsTab = 'appearance'; page('settings'); }
+      return true;
+    }
+    return legacyHandle(action, el);
+  };
+  function syncAppearanceControls() {
+    document.querySelectorAll('[data-action="pearl-theme"]').forEach(el => {
+      const active = el.dataset.theme === appearance.value.theme;
+      el.setAttribute('aria-checked', String(active)); el.tabIndex = active ? 0 : -1;
+    });
+    document.querySelectorAll('[data-action="pearl-preference"]').forEach(el => el.setAttribute('aria-pressed', String(appearance.value[el.dataset.key] === el.dataset.value)));
+  }
+  document.addEventListener('keydown', event => {
+    const el = event.target.closest('[data-action="pearl-theme"]');
+    if (!el || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = [...document.querySelectorAll('[data-action="pearl-theme"]')];
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (buttons.indexOf(el) + (['ArrowLeft','ArrowUp'].includes(event.key) ? -1 : 1) + buttons.length) % buttons.length;
+    buttons[index].focus(); buttons[index].click();
+  });
+
+  const sidebar = document.querySelector('.sidebar');
+  const thumb = sidebar.querySelector('.pearl-nav-thumb');
+  const topbar = document.querySelector('.pearl-topbar');
+  function syncThumb(instant = false) {
+    const active = sidebar.querySelector('.nav-item.active');
+    if (!active || matchMedia('(max-width:767px)').matches) return;
+    const railRect = sidebar.getBoundingClientRect(), rect = active.getBoundingClientRect();
+    const y = rect.top - railRect.top + sidebar.scrollTop;
+    if (skip() || instant) { if (window.gsap) gsap.set(thumb, { y, height: rect.height }); else thumb.style.transform = `translateY(${y}px)`; }
+    else gsap.to(thumb, { y, height: rect.height, duration: .52, ease: ease.glide, overwrite: true });
+  }
+  new ResizeObserver(() => syncThumb(true)).observe(sidebar);
+  window.addEventListener('resize', () => syncThumb(true));
+  sidebar.addEventListener('transitionend', () => syncThumb(true));
+  sidebar.addEventListener('scroll', () => syncThumb(true), { passive: true });
+
+  const legacyPaper = renderPaper;
+  let lastSurface = '', pageTimeline;
+  renderPaper = function(markup) {
+    const surface = state.page + (state.page === 'settings' ? ':' + V22.settingsTab : '');
+    const changed = surface !== lastSurface;
+    if (pageTimeline) { pageTimeline.progress(1); pageTimeline.kill(); pageTimeline = null; }
+    const oldTab = main.querySelector('.settings-tabs .tab.active')?.getBoundingClientRect();
+    // A noninteractive visual copy gives the old surface its 180ms exit, while the
+    // original synchronous render/focus/unsaved handling remains authoritative.
+    let ghost;
+    if (changed && lastSurface && !skip()) {
+      const rect = main.getBoundingClientRect(), computed = getComputedStyle(main);
+      ghost = main.cloneNode(true); ghost.removeAttribute('id'); ghost.classList.add('pearl-page-ghost');
+      ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;
+      ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+      ghost.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;padding:${computed.padding};display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;z-index:4;pointer-events:none;background:var(--canvas)`;
+      document.body.appendChild(ghost);
+      gsap.to(ghost, { opacity: 0, scale: .988, duration: .18, ease: ease.exit, onComplete: () => ghost.remove() });
+    }
+    legacyPaper(markup);
+    lastSurface = surface;
+    const scroll = document.getElementById('page-scroll');
+    const syncTopbar = () => topbar.classList.toggle('is-scrolled', scroll.scrollTop > 8);
+    scroll.addEventListener('scroll', syncTopbar, { passive: true }); syncTopbar();
+    syncThumb();
+    syncAppearanceControls();
+    const tabs = main.querySelector('.settings-tabs'), targetTab = tabs?.querySelector('.tab.active');
+    if (tabs && targetTab && !skip()) {
+      tabs.classList.add('pearl-sliding');
+      const tabThumb = document.createElement('span'); tabThumb.className = 'pearl-tab-thumb'; tabThumb.ariaHidden = 'true'; tabs.prepend(tabThumb);
+      const rect = tabs.getBoundingClientRect(), target = targetTab.getBoundingClientRect();
+      gsap.fromTo(tabThumb, { x: (oldTab?.left ?? target.left) - rect.left - tabs.clientLeft, width: oldTab?.width ?? target.width }, { x: target.left - rect.left - tabs.clientLeft, width: target.width, duration: .52, ease: ease.glide });
+    }
+    // Glow sits behind content; it never intercepts editor, drag or click events.
+    main.querySelectorAll('.goals-panel,.home-side,.pearl-theme-card').forEach(el => {
+      el.classList.add('pearl-glow');
+      const glow = document.createElement('span'); glow.className = 'pearl-glow-layer'; glow.ariaHidden = 'true'; el.prepend(glow);
+    });
+    if (skip() || !changed) return;
+    const items = [...scroll.children];
+    pageTimeline = gsap.timeline({ delay: ghost ? .12 : 0 });
+    pageTimeline.fromTo(main.querySelector('.page-head'), { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: .62, ease: ease.reveal, clearProps: 'opacity,transform' }, 0);
+    if (items.length) pageTimeline.fromTo(items, { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: .72, stagger: .045, ease: ease.reveal, clearProps: 'opacity,transform' }, .04);
+  };
+
+  const pressed = new Set();
+  function release() {
+    pressed.forEach(el => {
+      if (!el.isConnected || !window.gsap) return;
+      if (skip()) gsap.set(el, { clearProps: 'transform' });
+      else gsap.to(el, { scale: 1, duration: .46, ease: ease.settle, overwrite: 'auto', clearProps: 'transform' });
+    });
+    pressed.clear();
+  }
+  let lastPointer = null;
+  function ripple(button, x, y) {
+    if (skip()) return;
+    const rect = button.getBoundingClientRect(), px = x === undefined ? rect.width / 2 : x - rect.left, py = y === undefined ? rect.height / 2 : y - rect.top;
+    const radius = Math.max(Math.hypot(px, py), Math.hypot(rect.width - px, py), Math.hypot(px, rect.height - py), Math.hypot(rect.width - px, rect.height - py));
+    let clip = button.querySelector(':scope > .pearl-ripple-clip');
+    if (!clip) { clip = document.createElement('span'); clip.className = 'pearl-ripple-clip'; clip.ariaHidden = 'true'; button.appendChild(clip); }
+    const dot = document.createElement('span'); dot.className = 'pearl-ripple-dot'; clip.appendChild(dot);
+    gsap.set(dot, { left: px, top: py, xPercent: -50, yPercent: -50 });
+    gsap.timeline({ onComplete: () => { dot.remove(); if (!clip.children.length) clip.remove(); } })
+      .to(dot, { scale: radius * 2.2 / 20, duration: .62, ease: ease.reveal }, 0)
+      .to(dot, { opacity: 0, duration: .42 }, .2);
+  }
+  document.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    lastPointer = { x: event.clientX, y: event.clientY, at: performance.now() };
+    if (skip()) return;
+    const el = event.target.closest('.primary-btn,.outline-btn,.quiet-btn,.text-btn,.nav-item,.tab,.priority-chip,.pearl-theme-card,.pearl-segmented button');
+    if (!el || el.disabled || el.closest('.rte-toolbar')) return;
+    pressed.add(el); gsap.to(el, { scale: .955, duration: .14, ease: 'power2.out', overwrite: 'auto' });
+    if (el.matches('.primary-btn')) ripple(el, event.clientX, event.clientY);
+  }, { passive: true });
+  window.addEventListener('pointerup', release, { passive: true });
+  window.addEventListener('pointercancel', release, { passive: true });
+  window.addEventListener('blur', release);
+  document.addEventListener('keydown', event => {
+    if (!['Enter',' '].includes(event.key)) return;
+    lastPointer = null;
+    const button = event.target.closest('.primary-btn');
+    if (button && !button.disabled) ripple(button);
+  });
+  document.addEventListener('pointerover', event => {
+    if (skip() || !matchMedia('(hover:hover)').matches) return;
+    const el = event.target.closest('.pearl-theme-card,.report-arrow');
+    if (el && !el.contains(event.relatedTarget)) gsap.to(el, { y: -3, duration: .34, ease: ease.glide, overwrite: 'auto' });
+  });
+  document.addEventListener('pointerout', event => {
+    const el = event.target.closest('.pearl-theme-card,.report-arrow');
+    if (el && !el.contains(event.relatedTarget) && window.gsap) gsap.to(el, { y: 0, duration: skip() ? 0 : .42, ease: ease.settle, overwrite: 'auto' });
+  });
+  let glowFrame = 0;
+  document.addEventListener('pointermove', event => {
+    if (skip() || glowFrame || !matchMedia('(hover:hover)').matches) return;
+    const el = event.target.closest('.pearl-glow'); if (!el) return;
+    const x = event.clientX, y = event.clientY;
+    glowFrame = requestAnimationFrame(() => { const rect = el.getBoundingClientRect(); el.style.setProperty('--px', `${x - rect.left}px`); el.style.setProperty('--py', `${y - rect.top}px`); glowFrame = 0; });
+  }, { passive: true });
+
+  // Observe dialog visibility so existing validation, promises and close guards own their lifecycle.
+  const observer = new MutationObserver(records => {
+    if (skip()) return;
+    for (const record of records) {
+      const el = record.target;
+      if (!el.matches('dialog')) continue;
+      gsap.killTweensOf(el);
+      if (!el.open) { gsap.set(el, { clearProps: 'opacity,transform,transformOrigin' }); continue; }
+      const rect = el.getBoundingClientRect();
+      const pointer = lastPointer && performance.now() - lastPointer.at < 600 ? lastPointer : null;
+      const origin = pointer ? `${Math.min(Math.max(pointer.x - rect.left, -rect.width * .25), rect.width * 1.25)}px ${Math.min(Math.max(pointer.y - rect.top, -rect.height * .25), rect.height * 1.25)}px` : '50% 50%';
+      const drawer = el.id === 'rq-dialog';
+      gsap.fromTo(el, drawer ? { opacity: 0, x: 36 } : { opacity: 0, scale: pointer ? .86 : .975, y: pointer ? 0 : 14, transformOrigin: origin }, { opacity: 1, x: 0, y: 0, scale: 1, duration: drawer ? .52 : .48, ease: ease.reveal, clearProps: 'opacity,transform,transformOrigin' });
+    }
+  });
+  observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+  const oldToast = toast;
+  toast = function(message, isError = false) {
+    oldToast(message, isError);
+    if (skip()) return;
+    gsap.fromTo(toastBox, { opacity: 0, y: 16, scale: .96 }, { opacity: 1, y: 0, scale: 1, duration: .46, ease: ease.settle, clearProps: 'opacity,transform' });
+    gsap.fromTo(toastBox.querySelector('.ui-icon'), { scale: .6 }, { scale: 1, duration: .42, ease: ease.settle, clearProps: 'transform' });
+  };
+  function finishMotion() {
+    if (!window.gsap) return;
+    gsap.globalTimeline.getChildren(false, true, true).forEach(t => t.progress(1, false));
+    release();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) finishMotion(); });
+  reducedQuery.addEventListener('change', () => { if (skip()) finishMotion(); });
+  document.addEventListener('work-notes-appearance', () => { if (skip()) finishMotion(); syncAppearanceControls(); });
+  if (!skip()) gsap.fromTo('.brand,.nav-list,.pearl-topbar>*', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: .6, stagger: .06, ease: ease.reveal, clearProps: 'opacity,transform' });
+})();

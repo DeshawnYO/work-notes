@@ -69,7 +69,13 @@ internal static class Program {
         bool created;
         using(Mutex mutex=new Mutex(true,mutexId,out created)) {
             Trace("mutex="+mutexId+" created="+created);
-            if(!created) { try{using(EventWaitHandle signal=EventWaitHandle.OpenExisting(mutexId+"-Wake")){signal.Set();}}catch(WaitHandleCannotBeOpenedException){Native.PostMessage(Native.HWND_BROADCAST,Native.ShowMessage,IntPtr.Zero,IntPtr.Zero);}return; }
+            if(!created) {
+                if(Flag("startup")==""){
+                    try{using(EventWaitHandle signal=EventWaitHandle.OpenExisting(mutexId+"-Wake")){signal.Set();}}
+                    catch(WaitHandleCannotBeOpenedException){Native.PostMessage(Native.HWND_BROADCAST,Native.ShowMessage,IntPtr.Zero,IntPtr.Zero);}
+                }
+                return;
+            }
             WakeSignal=new EventWaitHandle(false,EventResetMode.AutoReset,mutexId+"-Wake");
             try {
                 if(Flag("qa-wizard")!="") {
@@ -83,16 +89,17 @@ internal static class Program {
                 }
                 if(!string.IsNullOrEmpty(data)) {
                     try { Storage("inspect",data).GetAwaiter().GetResult(); }
-                    catch(Exception ex) { if(Flag("qa")!="")throw;MessageBox.Show(ex.Message+"\n请重新选择已有数据，原记录不会被清空。","工作笔记");data=null; }
+                    catch(Exception ex) { if(Flag("qa")!=""||Flag("startup")!="")throw;MessageBox.Show(ex.Message+"\n请重新选择已有数据，原记录不会被清空。","工作笔记");data=null; }
                 }
                 if(string.IsNullOrEmpty(data)||Flag("setup")!="") {
+                    if(Flag("startup")!="")return;
                     using(SetupForm setup=new SetupForm()) { if(setup.ShowDialog()!=DialogResult.OK)return;data=setup.DataPath; }
                 }
                 SaveLocation(data);
                 Application.Run(new NotebookForm(data));
             } catch(Exception ex) {
                 Directory.CreateDirectory(ConfigRoot);File.AppendAllText(Path.Combine(ConfigRoot,"startup-error.log"),DateTime.Now+" "+ex+Environment.NewLine);
-                if(Flag("qa")!=""){Environment.ExitCode=1;return;}
+                if(Flag("qa")!=""||Flag("startup")!=""){Environment.ExitCode=1;return;}
                 MessageBox.Show("工作笔记未能打开："+ex.Message+"\n可查看："+Path.Combine(ConfigRoot,"startup-error.log"),"工作笔记",MessageBoxButtons.OK,MessageBoxIcon.Error);
             }
         }
@@ -146,16 +153,45 @@ internal class NotebookForm:Form {
     RegisteredWaitHandle wakeWait;
     internal NotebookForm(string dataPath) {
         data=dataPath;Text="工作笔记 V"+Application.ProductVersion;Icon=Program.AppIcon;Size=new Size(1420,950);MinimumSize=new Size(820,620);StartPosition=FormStartPosition.CenterScreen;
+        FormBorderStyle=FormBorderStyle.None;BackColor=Color.FromArgb(246,248,247);
+        if(Program.Flag("startup")!=""){Opacity=0;ShowInTaskbar=false;}
         if(Program.Flag("qa")!=""){StartPosition=FormStartPosition.Manual;Location=new Point(-20000,-20000);}
         wakeWait=ThreadPool.RegisterWaitForSingleObject(Program.WakeSignal,(s,t)=>{Program.Trace("wake received");if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)ShowNotebook);},null,-1,false);
         web.Dock=DockStyle.Fill;Controls.Add(web);
         ContextMenuStrip trayMenu=new ContextMenuStrip();trayMenu.Items.Add("打开工作笔记",null,(s,e)=>ShowNotebook());trayMenu.Items.Add("打开数据文件夹",null,(s,e)=>Process.Start(new ProcessStartInfo(data){UseShellExecute=true}));trayMenu.Items.Add("切换数据位置…",null,async(s,e)=>await SwitchData());trayMenu.Items.Add("退出工作笔记",null,async(s,e)=>await ExitNotebook());
         tray=new NotifyIcon{Icon=Icon,Text="工作笔记",ContextMenuStrip=trayMenu,Visible=Program.Flag("qa")==""};tray.DoubleClick+=(s,e)=>ShowNotebook();
-        Shown+=async(s,e)=>{bool failed=false;try { await StartNotebook(); }catch(Exception ex){Directory.CreateDirectory(Program.ConfigRoot);File.AppendAllText(Path.Combine(Program.ConfigRoot,"startup-error.log"),ex+Environment.NewLine);if(Program.Flag("qa")=="")MessageBox.Show(this,ex.Message,"打开工作笔记失败",MessageBoxButtons.OK,MessageBoxIcon.Error);Environment.ExitCode=1;failed=true;}if(failed)await ExitNotebook(true);};
+        Shown+=async(s,e)=>{
+            bool startup=Program.Flag("startup")!="";
+            if(startup){Hide();Opacity=1;ShowInTaskbar=true;}
+            bool failed=false;
+            try { await StartNotebook(); }
+            catch(Exception ex){
+                Directory.CreateDirectory(Program.ConfigRoot);
+                File.AppendAllText(Path.Combine(Program.ConfigRoot,"startup-error.log"),ex+Environment.NewLine);
+                if(Program.Flag("qa")==""&&!startup)MessageBox.Show(this,ex.Message,"打开工作笔记失败",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                Environment.ExitCode=1;failed=true;
+            }
+            if(failed)await ExitNotebook(true);
+        };
         FormClosing+=(s,e)=>{Program.Trace("closing reason="+e.CloseReason+" exiting="+exiting);if(!exiting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();if(Program.Flag("qa")==""){tray.ShowBalloonTip(2200,"工作笔记在后台运行","双击托盘图标可重新打开，右键可完整退出。",ToolTipIcon.Info);}}};
         FormClosed+=(s,e)=>{if(exiting)return;wakeWait.Unregister(null);tray.Visible=false;tray.Dispose();web.Dispose();if(backend!=null){try{if(!backend.HasExited)backend.Kill();}catch(InvalidOperationException){}finally{backend.Dispose();backend=null;}}};
     }
     protected override void WndProc(ref Message message){if(message.Msg==Native.ShowMessage)ShowNotebook();base.WndProc(ref message);}
+    void PublishWindowState(){if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsJson("{\"type\":\"window-state\",\"maximized\":"+(WindowState==FormWindowState.Maximized?"true":"false")+"}");}
+    void ToggleMaximize(){MaximizedBounds=Screen.FromControl(this).WorkingArea;WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;PublishWindowState();}
+    void WindowCommand(object sender,CoreWebView2WebMessageReceivedEventArgs e){
+        // Only the exact local application origin may operate this native window.
+        Uri source;if(!Uri.TryCreate(e.Source,UriKind.Absolute,out source)||source.GetLeftPart(UriPartial.Authority)!=url)return;
+        string command;try{command=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
+        if(command=="minimize")WindowState=FormWindowState.Minimized;
+        else if(command=="maximize")ToggleMaximize();
+        else if(command=="close")Close(); // Existing close-to-tray behavior preserves live drafts.
+        else if(command=="drag"){Native.ReleaseCapture();Native.SendMessage(Handle,0xA1,new IntPtr(2),IntPtr.Zero);}
+        else if(command!=null&&command.StartsWith("resize-")&&WindowState!=FormWindowState.Maximized){
+            var edges=new Dictionary<string,int>{{"w",10},{"e",11},{"n",12},{"nw",13},{"ne",14},{"s",15},{"sw",16},{"se",17}};
+            int hit;if(edges.TryGetValue(command.Substring(7),out hit)){Native.ReleaseCapture();Native.SendMessage(Handle,0xA1,new IntPtr(hit),IntPtr.Zero);}
+        }
+    }
     void ShowNotebook(){Program.Trace("show notebook");Show();WindowState=FormWindowState.Normal;Activate();}
     Dictionary<string,object> Get(string path){using(WebClient client=new WebClient()){client.Proxy=null;client.Encoding=Encoding.UTF8;return Program.Json.Deserialize<Dictionary<string,object>>(client.DownloadString(url+path));}}
     async Task StartNotebook() {
@@ -164,6 +200,11 @@ internal class NotebookForm:Form {
         var start=new ProcessStartInfo(Path.Combine(Program.Backend,"runtime","pythonw.exe"));
         start.Arguments="-s -E -B -X utf8 "+Program.Quote(Path.Combine(Program.Backend,"desktop_backend.py"));start.WorkingDirectory=Program.Backend;start.UseShellExecute=false;start.CreateNoWindow=true;
         start.EnvironmentVariables["PERSONAL_WORKBENCH_DATA_DIR"]=data;start.EnvironmentVariables["PERSONAL_WORKBENCH_PORT"]=port.ToString();
+        start.EnvironmentVariables["PERSONAL_WORKBENCH_MCP_ENDPOINT"]=Path.Combine(Program.ConfigRoot,"mcp-endpoint.json");
+        start.EnvironmentVariables["PERSONAL_WORKBENCH_STARTUP_PREF"]=Path.Combine(Program.ConfigRoot,"startup-preference");
+        start.EnvironmentVariables.Remove("PERSONAL_WORKBENCH_DESKTOP_EXE");
+        if(Program.Flag("qa")==""&&Program.Flag("config-dir")==""&&Program.Flag("data-dir")=="")
+            start.EnvironmentVariables["PERSONAL_WORKBENCH_DESKTOP_EXE"]=Application.ExecutablePath;
         if(Program.Flag("qa")!="")start.EnvironmentVariables["PERSONAL_WORKBENCH_DISABLE_SCHEDULER"]="1";
         backend=Process.Start(start);
         bool ready=false;
@@ -171,6 +212,9 @@ internal class NotebookForm:Form {
         if(!ready)throw new ApplicationException("本地服务未能启动，请查看数据目录中的 logs\\desktop-server.log。其他工作台不会被关闭。");
         var options=new CoreWebView2EnvironmentOptions();if(Program.Flag("qa")!="")options.AdditionalBrowserArguments="--disable-background-networking --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=127.0.0.1;localhost";
         var environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(data,"browser"),options);await web.EnsureCoreWebView2Async(environment);
+        await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("if(location.origin==='"+url+"')Object.defineProperty(window,'WorkNotesDesktop',{value:true});");
+        web.CoreWebView2.WebMessageReceived+=WindowCommand;
+        Resize+=(s,e)=>PublishWindowState();
         web.CoreWebView2.Settings.AreDevToolsEnabled=Program.Flag("qa")!="";web.CoreWebView2.Settings.IsStatusBarEnabled=false;web.CoreWebView2.Settings.IsZoomControlEnabled=true;
         web.CoreWebView2.NavigationStarting+=(s,e)=>{if(!e.Uri.StartsWith(url+"/",StringComparison.OrdinalIgnoreCase)&&e.Uri!="about:blank"){e.Cancel=true;if(e.Uri.StartsWith("https://")||e.Uri.StartsWith("http://"))Process.Start(new ProcessStartInfo(e.Uri){UseShellExecute=true});}};
         web.CoreWebView2.NewWindowRequested+=(s,e)=>{e.Handled=true;if(e.Uri.StartsWith("https://")||e.Uri.StartsWith("http://"))Process.Start(new ProcessStartInfo(e.Uri){UseShellExecute=true});};
@@ -178,23 +222,23 @@ internal class NotebookForm:Form {
         web.NavigationCompleted+=async(s,e)=>{
             if(!e.IsSuccess)return;
             token=await web.ExecuteScriptAsync("document.querySelector('meta[name=workbench-token]').content");token=Program.Json.Deserialize<string>(token);
+            PublishWindowState();
             if(Program.Flag("qa")=="")return;
             string qaPage=Program.Flag("qa-page");
-            bool majorQa=qaPage=="major";
-            string qaReadyScript=qaPage=="templates"?"Boolean(document.querySelector('#v22-template-body'))":qaPage=="projects"?"Boolean(document.querySelector('.project-detail'))":majorQa?"Boolean(document.querySelector('#major-main') && document.querySelector('#major-side'))":"Boolean(document.querySelector('.day-strip') && document.querySelector('.matrix-head h2')?.textContent==='今日事项')";
+            string qaReadyScript=qaPage=="appearance"?"Boolean(document.querySelector('.pearl-theme-grid'))":qaPage=="templates"?"Boolean(document.querySelector('#v22-template-body'))":qaPage=="projects"?"Boolean(document.querySelector('.project-detail'))":qaPage=="notes"?"Boolean(document.querySelector('[data-drop-folder]'))":"Boolean(document.querySelector('.day-strip') && document.querySelector('.matrix-head h2')?.textContent==='今日事项')";
             for(int i=0;i<100;i++){if(await web.ExecuteScriptAsync(qaReadyScript)=="true")break;await Task.Delay(100);}
-            for(int i=0;i<30;i++){if(await web.ExecuteScriptAsync("document.getAnimations().some(a=>a.playState==='running')")=="false")break;await Task.Delay(100);}
-            string proof=await web.ExecuteScriptAsync("JSON.stringify({title:document.title,page:state.page,version:state.data.product_version,days:document.querySelectorAll('.day-btn').length,datePicker:!!document.querySelector('#home-date'),heading:document.querySelector('.matrix-head h2')?.textContent,quadrants:document.querySelectorAll('.quadrant').length,data:state.data.tasks.length,majorEditors:document.querySelectorAll('.major-editors .rte-editor').length,records:document.querySelectorAll('.major-record').length,overflow:document.documentElement.scrollWidth>innerWidth})");
+            for(int i=0;i<30;i++){if(await web.ExecuteScriptAsync("document.getAnimations().some(a=>a.playState==='running') || (typeof gsap!=='undefined' && gsap.globalTimeline.getChildren(false,true,true).some(t=>t.isActive()))")=="false")break;await Task.Delay(100);}
+            string proof=await web.ExecuteScriptAsync("JSON.stringify({title:document.title,page:state.page,version:state.data.product_version,days:document.querySelectorAll('.day-btn').length,datePicker:!!document.querySelector('#home-date'),heading:document.querySelector('.matrix-head h2')?.textContent,quadrants:document.querySelectorAll('.quadrant').length,data:state.data.tasks.length,notePanes:document.querySelectorAll('.notes-pane').length,overflow:document.documentElement.scrollWidth>innerWidth})");
             if(Program.Flag("qa-report")!=""){var qaEvidence=Program.Json.Deserialize<Dictionary<string,object>>(Program.Json.Deserialize<string>(proof));int menuCount=0;foreach(Control c in Controls)if(c is MenuStrip)menuCount++;qaEvidence["native_menu_count"]=menuCount;qaEvidence["native_title"]=Text;File.WriteAllText(Program.Flag("qa-report"),Program.Json.Serialize(qaEvidence),Encoding.UTF8);}
             if(Program.Flag("qa-screenshot")!="")using(var stream=File.Create(Program.Flag("qa-screenshot")))await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
             if(Program.Flag("qa-download")!=""){web.CoreWebView2.DownloadStarting+=(ds,de)=>{de.DownloadOperation.StateChanged+=(os,oe)=>{if(de.DownloadOperation.State==CoreWebView2DownloadState.Completed)File.WriteAllText(Program.Flag("qa-download"),de.ResultFilePath,Encoding.UTF8);};};await web.ExecuteScriptAsync("(()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['# 离线导出验收'],{type:'text/markdown'}));a.download='离线验收.md';a.click()})()");}
             qaTimer=new System.Windows.Forms.Timer{Interval=20000};qaTimer.Tick+=async(ts,te)=>{qaTimer.Stop();await ExitNotebook(true);};qaTimer.Start();
         };
-        web.CoreWebView2.Navigate(url+(Program.Flag("qa-page")=="templates"?"/?page=settings&tab=templates":Program.Flag("qa-page")=="projects"?"/?page=projects":Program.Flag("qa-page")=="major"?"/?page=major":"/"));
+        web.CoreWebView2.Navigate(url+(Program.Flag("qa-page")=="appearance"?"/?page=settings&tab=appearance":Program.Flag("qa-page")=="templates"?"/?page=settings&tab=templates":Program.Flag("qa-page")=="projects"?"/?page=projects":Program.Flag("qa-page")=="notes"?"/?page=notes":"/"));
     }
     async Task<bool> CanExit() {
         if(web.CoreWebView2==null)return true;
-        string dirty=await web.ExecuteScriptAsync("Boolean(state.quickDraft||state.homeLogDraft||state.scratchDraft||typeof M!=='undefined'&&(M.dirty||M.wordBusy||M.aiBusy)||state.reportDraft!==null&&state.reportEditing||typeof dossierDirty==='function'&&dossierDirty()||typeof V22!=='undefined'&&(v22TemplateDirty()||V22.reportBusy)||typeof V25!=='undefined'&&(v25SettingsDirty()||V25.busy)||document.querySelector('.daily-task-edit')||document.querySelector('#modal[open]'))");
+        string dirty=await web.ExecuteScriptAsync("Boolean(state.quickDraft||state.homeLogDraft||scratchDirty()||notesDirty()||N.saving||taskReminderDirty()||state.reportDraft!==null&&state.reportEditing||typeof dossierDirty==='function'&&dossierDirty()||typeof V22!=='undefined'&&(v22TemplateDirty()||V22.reportBusy)||typeof V25!=='undefined'&&(v25SettingsDirty()||V25.busy)||document.querySelector('.daily-task-edit')||document.querySelector('dialog[open]'))");
         if(dirty=="true"&&MessageBox.Show(this,"有尚未保存的输入。请先保存，或选择继续退出并放弃这些输入。","工作笔记",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return false;
         try{if(Convert.ToBoolean(Get("/api/desktop/busy")["busy"])){MessageBox.Show(this,"项目资料正在处理，请等待完成后再退出或切换数据。","工作笔记");return false;}}catch(WebException){if(backend!=null&&!backend.HasExited){MessageBox.Show(this,"本地服务暂时无法响应，请稍后再退出。","工作笔记");return false;}}
         return true;
@@ -218,4 +262,6 @@ internal static class Native {
     [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)] static extern uint RegisterWindowMessage(string message);
     internal static int ShowMessage=(int)RegisterWindowMessage("WorkNotes.Show.1");
     [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
 }

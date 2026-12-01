@@ -22,20 +22,21 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_OUTPUT = HERE / "dist" / "个人工作台-便携版"
-APP_FILES = ("core.py", "server.py", "ai_archive.py", "project_dossier.py", "app_version.py", "v2_data.py", "richtext.py", "major_records.py", "workbench_v2.py", "v22_services.py", "default_templates.py", "project_requirements.py", "report_generation.py", "daily_organization.py", "launcher.py", "prepare_move.py", "build_portable.py",
+APP_FILES = ("core.py", "server.py", "ai_archive.py", "project_dossier.py", "app_version.py", "v2_data.py", "richtext.py", "notes.py", "workbench_v2.py", "v22_services.py", "default_templates.py", "project_requirements.py", "report_generation.py", "daily_organization.py", "launcher.py", "prepare_move.py", "build_portable.py",
+             "mcp_bridge.py", "mcp_tools.py", "desktop_startup.py",
              "启动工作台.cmd", "启动工作台.vbs", "准备搬家.cmd", "README.md")
 RUNTIME_FILES = ("python.exe", "pythonw.exe", "python3.dll", "python314.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt")
 DEPENDENCIES = (
     ("docx", "python-docx"), ("pptx", "python-pptx"),
     ("lxml", "lxml"), ("PIL", "Pillow"),
-    ("xlsxwriter", "XlsxWriter"), ("packaging", "packaging"),
+    ("xlsxwriter", "XlsxWriter"),
     ("typing_extensions", "typing_extensions"),
-    ("openpyxl", "openpyxl"), ("et_xmlfile", "et_xmlfile"),
+    ("openpyxl", "openpyxl"), ("et_xmlfile", "et_xmlfile"), ("xlrd", "xlrd"),
 )
 
 
 def copy_stdlib(source: Path, destination: Path) -> None:
-    excluded = {"site-packages", "test", "idlelib", "ensurepip", "venv", "turtledemo"}
+    excluded = {"site-packages", "test", "idlelib", "ensurepip", "venv", "tkinter", "turtle.py", "turtledemo"}
 
     def ignored(folder: str, names: list[str]) -> set[str]:
         skip = {name for name in names if name == "__pycache__" or name.endswith((".pyc", ".pyo"))}
@@ -56,8 +57,9 @@ def copy_runtime(destination: Path) -> dict[str, str]:
         if not src.is_file():
             raise RuntimeError(f"Python 运行文件缺失：{src}")
         shutil.copy2(src, destination / filename)
-    shutil.copytree(base / "DLLs", destination / "DLLs")
-    shutil.copytree(base / "tcl", destination / "tcl")
+    shutil.copytree(base / "DLLs", destination / "DLLs",
+                    ignore=shutil.ignore_patterns('_test*.pyd', '_ctypes_test.pyd', '_tkinter.pyd',
+                                                  'tcl*.dll', 'tk*.dll'))
     copy_stdlib(base / "Lib", destination / "Lib")
     site = destination / "Lib" / "site-packages"
     site.mkdir()

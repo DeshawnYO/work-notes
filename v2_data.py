@@ -11,6 +11,10 @@ def migrate(con, stamp):
         migrate_v231(con,stamp)
         migrate_v232(con,stamp)
         migrate_v25(con,stamp)
+        migrate_v3(con,stamp)
+        migrate_mcp(con,stamp)
+        migrate_notes(con,stamp)
+        migrate_task_carryover(con,stamp)
         return
     # SQLite DDL participates in this transaction. Failed upgrades leave no marker.
     con.execute('SAVEPOINT migration_v2')
@@ -55,6 +59,62 @@ def migrate(con, stamp):
     migrate_v231(con,stamp)
     migrate_v232(con,stamp)
     migrate_v25(con,stamp)
+    migrate_v3(con,stamp)
+    migrate_mcp(con,stamp)
+    migrate_notes(con,stamp)
+    migrate_task_carryover(con,stamp)
+
+
+def migrate_task_carryover(con, stamp):
+    if con.execute('SELECT 1 FROM schema_migrations WHERE version=12').fetchone():
+        return
+    con.execute('SAVEPOINT migration_task_carryover')
+    try:
+        con.execute('''CREATE TABLE IF NOT EXISTS task_carryover_ignored(
+            task_id TEXT PRIMARY KEY, source_date TEXT NOT NULL, ignored_at TEXT NOT NULL,
+            FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE)''')
+        con.execute('INSERT INTO schema_migrations VALUES(12,?)', (stamp,))
+    except Exception:
+        con.execute('ROLLBACK TO migration_task_carryover')
+        raise
+    finally:
+        con.execute('RELEASE migration_task_carryover')
+
+
+def migrate_notes(con, stamp):
+    if con.execute('SELECT 1 FROM schema_migrations WHERE version=11').fetchone():
+        return
+    con.execute('SAVEPOINT migration_notes')
+    try:
+        con.execute("ALTER TABLE scratch_notes ADD COLUMN note_root TEXT NOT NULL DEFAULT 'inbox'")
+        con.execute("ALTER TABLE scratch_notes ADD COLUMN note_rel TEXT NOT NULL DEFAULT ''")
+        con.execute('ALTER TABLE scratch_notes ADD COLUMN pending_md TEXT')
+        con.execute("CREATE UNIQUE INDEX scratch_note_path ON scratch_notes(note_root,note_rel) WHERE note_rel!=''")
+        con.execute('CREATE TABLE note_roots(id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE)')
+        con.execute('''CREATE TABLE note_hidden(
+            root_id TEXT NOT NULL, rel TEXT NOT NULL, PRIMARY KEY(root_id,rel))''')
+        con.execute('INSERT INTO schema_migrations VALUES(11,?)', (stamp,))
+    except Exception:
+        con.execute('ROLLBACK TO migration_notes')
+        raise
+    finally:
+        con.execute('RELEASE migration_notes')
+
+
+def migrate_mcp(con, stamp):
+    if con.execute('SELECT 1 FROM schema_migrations WHERE version=10').fetchone():
+        return
+    con.execute('SAVEPOINT migration_mcp')
+    try:
+        con.execute('''CREATE TABLE mcp_create_requests(
+            request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+            record_id TEXT NOT NULL, created_at TEXT NOT NULL)''')
+        con.execute('INSERT INTO schema_migrations VALUES(10,?)', (stamp,))
+    except Exception:
+        con.execute('ROLLBACK TO migration_mcp')
+        raise
+    finally:
+        con.execute('RELEASE migration_mcp')
 
 
 def migrate_personal_paths(con,stamp):
@@ -67,6 +127,24 @@ def migrate_personal_paths(con,stamp):
         con.execute('RELEASE migration_v3')
     except Exception:
         con.execute('ROLLBACK TO migration_v3'); con.execute('RELEASE migration_v3'); raise
+
+
+def migrate_v3(con, stamp):
+    if con.execute('SELECT 1 FROM schema_migrations WHERE version=9').fetchone():return
+    con.execute('SAVEPOINT migration_audio_v3')
+    try:
+        con.execute('''CREATE TABLE meeting_recordings(
+            id TEXT PRIMARY KEY,record_id TEXT NOT NULL UNIQUE,
+            mime TEXT NOT NULL,status TEXT NOT NULL,phase TEXT NOT NULL DEFAULT '',
+            byte_size INTEGER NOT NULL DEFAULT 0,next_chunk INTEGER NOT NULL DEFAULT 0,
+            duration REAL NOT NULL DEFAULT 0,segments TEXT NOT NULL DEFAULT '[]',
+            revision INTEGER NOT NULL DEFAULT 1,source_revision INTEGER NOT NULL DEFAULT 0,
+            error TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+            FOREIGN KEY(record_id) REFERENCES major_records(id) ON DELETE CASCADE)''')
+        con.execute('INSERT INTO schema_migrations VALUES(9,?)',(stamp,))
+        con.execute('RELEASE migration_audio_v3')
+    except Exception:
+        con.execute('ROLLBACK TO migration_audio_v3');con.execute('RELEASE migration_audio_v3');raise
 
 
 def migrate_v22(con, stamp):

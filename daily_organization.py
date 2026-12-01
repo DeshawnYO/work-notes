@@ -62,9 +62,9 @@ def snapshot(project, day):
     for t in tasks.values():
         lines += [f"- {t['title']}（{t['status']}） [事项 {t['id']}]", t['details'] or '', '']
     if not tasks:lines += ['当日无工作事项。', '']
-    lines += ['## 工作记录', '']
+    lines += ['## 工作日志', '']
     for log in logs:lines += [f"- {log['kind']} [记录 {log['id']}]", log['body'], '']
-    if not logs:lines += ['当日无工作记录。', '']
+    if not logs:lines += ['当日无工作日志。', '']
     lines += ['## 需求更新', '']
     for r in requirements:lines += [f"- {r['title']}（{r['status']}） [需求 {r['id']}]", r['description'], '']
     if not requirements:lines += ['当日无需求更新。', '']

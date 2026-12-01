@@ -1,0 +1,7 @@
+-r ../../requirements.txt
+pypdf==6.10.0
+certifi
+pyobjc-framework-Cocoa>=11,<13
+pyobjc-framework-Security>=11,<13
+pyobjc-framework-WebKit>=11,<13
+PyInstaller>=6.14,<7

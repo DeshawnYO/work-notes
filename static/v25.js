@@ -8,7 +8,7 @@ function organizationFields(){
   return `<label class="v25-switch"><input id="auto-organize-enabled" type="checkbox" role="switch" ${c.enabled?'checked':''}><span><strong>每日自动整理项目数据</strong><small>默认关闭 · 仅在工作笔记运行时整理</small></span></label>
   <div class="field"><label for="archive-hour">每日整理时间</label><select id="archive-hour">${Array.from({length:24},(_,h)=>`<option value="${h}" ${String(h)===String(c.archive_hour)?'selected':''}>${String(h).padStart(2,'0')}:00</option>`).join('')}</select></div>
   <fieldset class="v25-project-checks"><legend>整理项目范围</legend><p class="hint">勾选后保存；同一范围也用于手动整理。</p>${state.data.projects.map(p=>`<label><input type="checkbox" data-organize-project="${attr(p.id)}" ${c.project_ids.includes(p.id)?'checked':''}><span>${esc(p.name)}</span></label>`).join('')||'<p class="hint">请先添加项目。</p>'}</fieldset>
-  <p class="hint">汇总工作台已登记的当日事项、工作记录与需求更新，在项目的「_项目档案 / 每日进展」中保存独立结果。自动整理关闭后仍可手动运行。退出后会在下次启动时补齐最近一个整理日。</p>
+  <p class="hint">汇总工作台已登记的当日事项、工作日志与需求更新，在项目的「_项目档案 / 每日进展」中保存独立结果。自动整理关闭后仍可手动运行。退出后会在下次启动时补齐最近一个整理日。</p>
   <div class="row row-wrap"><button class="primary-btn" data-action="save-organization-settings">保存设置</button><button class="outline-btn" data-action="open-organization">查看整理结果</button><button class="outline-btn" data-action="backup">备份工作台数据</button></div>
   <p class="hint">此功能在本机整理已登记事实，不调用模型。项目档案的 AI 生成仍由你主动触发。数据库备份不包含外部项目文件。</p>`;
 }
@@ -79,7 +79,7 @@ function applySidebar(){
   document.body.classList.toggle('sidebar-collapsed',collapsed);
   sidebarToggle.setAttribute('aria-expanded',String(!collapsed));
   sidebarToggle.title=sidebarToggle.ariaLabel=collapsed?'展开菜单':'收起菜单';
-  sidebarToggle.querySelector('use').setAttribute('href',collapsed?'#i-chevron-right':'#i-chevron-left');
+  sidebarToggle.querySelector('use').setAttribute('href','#i-sidebar');
 }
 applySidebar();
 matchMedia('(max-width:1180px)').addEventListener('change',applySidebar);

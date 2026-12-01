@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 REQUIRED=('settings','projects','tasks','goals','logs','reports')
-MANAGED=('backups','exports','attachments','个人记录','.major-recovery')
+MANAGED=('backups','exports','attachments','个人记录','.major-recovery','meeting-audio','随手记录')
 
 def inspect_data(folder):
     root=Path(folder).expanduser().resolve()
@@ -17,6 +17,9 @@ def inspect_data(folder):
         tables={r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not set(REQUIRED).issubset(tables):raise ValueError('该文件不是完整的工作笔记数据，请重新选择')
         counts={table:con.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in REQUIRED}
+        for table in ('meeting_recordings', 'scratch_notes'):
+            if table in tables:
+                counts[table]=con.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
     return {'data_dir':str(root),'counts':counts}
 
 def writable_folder(folder):
@@ -76,6 +79,14 @@ def migrate_data(source,destination):
                     try: relative=Path(path).resolve().relative_to(source)
                     except ValueError: continue
                     con.execute('UPDATE major_records SET file_path=? WHERE id=?',(str(target/relative),rid))
+                con.commit()
+            if con.execute("SELECT 1 FROM sqlite_master WHERE name='note_roots'").fetchone():
+                for rid, path in con.execute('SELECT id,path FROM note_roots').fetchall():
+                    resolved = Path(path).resolve()
+                    if resolved == source or source in resolved.parents:
+                        relative = resolved.relative_to(source)
+                        if relative.parts and relative.parts[0] in MANAGED:
+                            con.execute('UPDATE note_roots SET path=? WHERE id=?', (str(target / relative), rid))
                 con.commit()
         recovery=stage/'.major-recovery'
         if recovery.is_dir():

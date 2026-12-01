@@ -4,12 +4,12 @@ const modal = document.getElementById('modal');
 const modalContent = document.getElementById('modal-content');
 const toastBox = document.getElementById('toast');
 const initialPage = new URLSearchParams(location.search).get('page');
-const state = {data:null,page:initialPage==='tasks'?'inbox':['home','major','inbox','projects','reports','settings'].includes(initialPage)?initialPage:'home',date:localDate(new Date()),project:null,projectTab:'档案',dir:'',file:null,fileData:null,archive:null,archiveJob:null,manualReport:null,report:null,reportEditing:false,reportDraft:null,homeLogDraft:'',homeLogProject:'',recordProject:'',recordMonth:monthOf(localDate(new Date())).slice(0,7),recordLogs:null,recordTasks:null,recordDay:null,modalKind:'',editing:null,quickKind:'task',quickInterrupt:false,archiveSection:0,dossierEdit:null,dossierJob:null,quickDraft:'',quickQuadrant:'?',quickGoalId:''};
+const state = {data:null,page:initialPage==='tasks'?'inbox':['home','notes','inbox','projects','reports','settings'].includes(initialPage)?initialPage:'home',date:localDate(new Date()),project:null,projectTab:'档案',dir:'',file:null,fileData:null,archive:null,archiveJob:null,manualReport:null,report:null,reportEditing:false,reportDraft:null,homeLogDraft:'',homeLogProject:'',recordProject:'',recordMonth:monthOf(localDate(new Date())).slice(0,7),recordLogs:null,recordTasks:null,recordDay:null,modalKind:'',editing:null,quickKind:'task',quickInterrupt:false,archiveSection:0,dossierEdit:null,dossierJob:null,quickDraft:'',quickQuadrant:'?',quickGoalId:''};
 let archivePollTimer=null;
 state.homeWeek=weekOf(state.date);state.carryoverDay=null;state.carryoverOpen=false;state.carryoverSelection=null;
 let pageEnterUntil=0;
 let calendarDay=localDate(new Date()),calendarRefreshPromise=null,calendarResumePending=false;
-const names = {major:'重大汇报',home:'今日工作',inbox:'工作记录',projects:'项目管理',reports:'工作报告',settings:'设置'};
+const names = {notes:'随手记录',home:'今日工作',inbox:'工作日志',projects:'项目管理',reports:'工作报告',settings:'设置'};
 const weekday = ['周日','周一','周二','周三','周四','周五','周六'];
 
 function localDate(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
@@ -22,42 +22,58 @@ function esc(s){return String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt
 function attr(s){return esc(s)}
 function readableStatus(value){const s=String(value||'待更新');return s.startsWith('失败')?'整理未完成，请查看项目详情':s}
 // A deliberately small Markdown reader: HTML is escaped and links allow only safe schemes.
-function markdownInline(value){
-  const tokens=[];let text=esc(value);
-  text=text.replace(/`([^`]+)`/g,(_,code)=>{tokens.push(`<code>${code}</code>`);return `\u0001${tokens.length-1}\u0002`});
-  text=text.replace(/!?\[([^\]]+)\]\(([^\s)]+)\)/g,(whole,label,url)=>{
-    if(whole.startsWith('!'))return label;
-    if(!/^(https?:\/\/|mailto:|#)/i.test(url))return label;
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-  });
-  text=text.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/~~([^~]+)~~/g,'<del>$1</del>');
-  return text.replace(/\u0001(\d+)\u0002/g,(_,n)=>tokens[Number(n)]||'');
+function markdownInline(value, image){
+  const tokens=[];
+  const keep=markup=>{tokens.push(markup);return `\u0001${tokens.length-1}\u0002`};
+  let text=String(value).replace(/[\u0001\u0002]/g,'').replace(/(`+)([^`]+?)\1(?!`)|\\([\\`*_{}\[\]()#+\-.!<>|])/g,
+    (_,fence,code,punctuation)=>punctuation?keep(esc(punctuation)):keep(`<code>${esc(code.trim())}</code>`));
+  text=text.replace(/(!?)\[([^\]]*)\]\((?:<([^>\n]+)>|([^\s)]+))(?:\s+"[^"\n]*")?\)/g,
+    (_,picture,label,angle,url)=>{
+      const target=angle||url, plain=label.replace(/\u0001(\d+)\u0002/g,(_,i)=>tokens[i]||'');
+      if(picture)return keep(typeof image==='function'?image(target,plain):esc(plain));
+      if(!/^(https?:\/\/|mailto:|#)/i.test(target))return keep(esc(plain));
+      return keep(`<a href="${attr(target)}" target="_blank" rel="noopener noreferrer">${esc(plain)}</a>`);
+    });
+  return esc(text).replace(/\*\*([^*]+)\*\*|__([^_]+)__/g,(_,a,b)=>`<strong>${a||b}</strong>`)
+    .replace(/~~([^~]+)~~/g,'<del>$1</del>').replace(/\*([^*\n]+)\*/g,'<em>$1</em>')
+    .replace(/\u0001(\d+)\u0002/g,(_,n)=>tokens[Number(n)]||'');
 }
-function renderMarkdown(value){
-  const lines=String(value??'').replace(/\r\n?/g,'\n').split('\n');let html=[],paragraph=[],list=null,code=null,quote=[];
-  const flushParagraph=()=>{if(paragraph.length){html.push(`<p>${paragraph.map(markdownInline).join('<br>')}</p>`);paragraph=[]}};
-  const closeList=()=>{if(list){html.push(`</${list}>`);list=null}};
-  const closeQuote=()=>{if(quote.length){html.push(`<blockquote>${renderMarkdown(quote.join('\n'))}</blockquote>`);quote=[]}};
+function renderMarkdown(value, image, depth=0){
+  const lines=String(value??'').replace(/\r\n?/g,'\n').split('\n');let html=[],paragraph=[],lists=[],code=null,fence=null,quote=[];
+  const flushParagraph=()=>{if(paragraph.length){html.push(`<p>${paragraph.map(p=>markdownInline(p,image)).join('<br>')}</p>`);paragraph=[]}};
+  const closeList=()=>{while(lists.length)html.push(`</li></${lists.pop().kind}>`)};
+  const closeQuote=()=>{if(quote.length){html.push(`<blockquote>${(depth<16?renderMarkdown(quote.join('\n'),image,depth+1):esc(quote.join('\n')))}</blockquote>`);quote=[]}};
   const boundary=()=>{flushParagraph();closeList();closeQuote()};
-  const cells=line=>line.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c=>c.trim());
+  const cells=line=>line.trim().replace(/^\|/,'').replace(/\|$/,'').split(/(?<!\\)\|/).map(c=>c.trim());
   for(let i=0;i<lines.length;i++){
     const line=lines[i];
-    if(code!==null){if(/^\s*```/.test(line)){html.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);code=null}else code.push(line);continue}
-    if(/^\s*```/.test(line)){boundary();code=[];continue}
+    const mark=line.match(/^\s*([`]{3,}|~{3,})(.*)$/);
+    if(code!==null){if(mark&&mark[1][0]===fence[0]&&mark[1].length>=fence.length&&!mark[2].trim()){html.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);code=null}else code.push(line);continue}
+    if(mark){boundary();code=[];fence=mark[1];continue}
     if(/^\s*$/.test(line)){boundary();continue}
     const heading=line.match(/^\s{0,3}(#{1,6})\s+(.+)$/);
-    if(heading){boundary();const n=heading[1].length;html.push(`<h${n}>${markdownInline(heading[2])}</h${n}>`);continue}
+    if(heading){boundary();const n=heading[1].length;html.push(`<h${n}>${markdownInline(heading[2],image)}</h${n}>`);continue}
     if(/^\s{0,3}(---+|\*\*\*+|___+)\s*$/.test(line)){boundary();html.push('<hr>');continue}
     if(/^\s*>/.test(line)){flushParagraph();closeList();quote.push(line.replace(/^\s*>\s?/,''));continue}else closeQuote();
     if(line.includes('|')&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
       boundary();const header=cells(line);i++;
       let rows=[];while(i+1<lines.length&&lines[i+1].includes('|')&&lines[i+1].trim())rows.push(cells(lines[++i]));
-      html.push(`<div class="document-table"><table><thead><tr>${header.map(c=>`<th>${markdownInline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${header.map((_,j)=>`<td>${markdownInline(row[j]||'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);continue;
+      html.push(`<div class="document-table"><table><thead><tr>${header.map(c=>`<th>${markdownInline(c,image)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${header.map((_,j)=>`<td>${markdownInline(row[j]||'',image)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);continue;
     }
-    const item=line.match(/^\s*(?:([-+*])|\d+[.)])\s+(.+)$/);
-    if(item){flushParagraph();const kind=item[1]?'ul':'ol';if(list!==kind){closeList();const start=kind==='ol'?Math.min(1000000,Number(line.match(/\d+/)[0])||1):1;html.push(`<${kind}${kind==='ol'?` start="${start}"`:''}>`);list=kind}
-      const check=item[2].match(/^\[([ xX])\]\s+(.*)$/);
-      html.push(`<li>${check?`<input type="checkbox" disabled ${check[1].toLowerCase()==='x'?'checked':''}>${markdownInline(check[2])}`:markdownInline(item[2])}</li>`);continue;
+    const item=line.match(/^(\s*)(?:([-+*])|(\d+)[.)])\s+(.+)$/);
+    if(item){
+      flushParagraph();
+      const kind=item[2]?'ul':'ol', indent=item[1].replace(/\t/g,'    ').length;
+      while(lists.length&&lists.at(-1).indent>indent)html.push(`</li></${lists.pop().kind}>`);
+      const previous=lists.at(-1);
+      if(previous?.indent===indent&&previous.kind===kind)html.push('</li>');
+      else{
+        if(previous?.indent===indent)html.push(`</li></${lists.pop().kind}>`);
+        const start=kind==='ol'?Math.min(1000000,Number(item[3])||1):1;
+        lists.push({kind,indent});html.push(`<${kind}${kind==='ol'?` start="${start}"`:''}>`);
+      }
+      const check=item[4].match(/^\[([ xX])\]\s+(.*)$/);
+      html.push(`<li>${check?`<input type="checkbox" disabled ${check[1].toLowerCase()==='x'?'checked':''}>${markdownInline(check[2],image)}`:markdownInline(item[4],image)}`);continue;
     }
     closeList();paragraph.push(line);
   }
@@ -84,7 +100,7 @@ function decorateControls(root){
     else if(button.firstChild?.nodeType===3)button.firstChild.textContent=button.firstChild.textContent.replace(/^[＋+]\s*/,'');
     button.insertAdjacentHTML('afterbegin',uiIcon(name));button.classList.add('with-icon');
   });
-  const sections={'随手记录':'edit','等待反馈':'clock','今天的工作记录':'records','项目档案':'projects','今日事项':'quadrants'};
+  const sections={'随手记录':'edit','等待反馈':'clock','今天的工作日志':'records','项目档案':'projects','今日事项':'quadrants'};
   root.querySelectorAll('.label-row .section-title,.matrix-head h2').forEach(title=>{const name=sections[title.textContent];if(name){title.insertAdjacentHTML('afterbegin',uiIcon(name,'section-icon'));title.classList.add('section-with-icon')}});
 }
 async function api(url,options={}){
@@ -97,9 +113,9 @@ async function api(url,options={}){
   if(!response.ok)throw new Error(data.error||`操作失败（${response.status}）`);
   return data;
 }
-async function load(){state.data=await api('/api/bootstrap');if(!state.project&&state.data.projects.length)state.project=state.data.projects[0].id;if(state.page==='inbox')await loadMonthRecords();else render()}
+async function load(){state.data=await api('/api/bootstrap');if(!state.project&&state.data.projects.length)state.project=state.data.projects[0].id;if(state.page==='inbox')await loadMonthRecords();else render();void refreshTaskReminders()}
 async function mutate(url,body,method='POST',message='已保存'){const result=await api(url,{method,body});await load();if(message)toast(message);return result}
-async function loadMonthRecords(){const month=state.recordMonth,project=state.recordProject;state.recordLogs=null;state.recordTasks=null;render();try{const result=await api('/api/logs/month?'+qs({month,project_id:project}));if(month!==state.recordMonth||project!==state.recordProject)return;state.recordLogs=result.logs;state.recordTasks=result.tasks||[];if(!state.recordDay||!state.recordDay.startsWith(month))state.recordDay=[...result.logs,...state.recordTasks].map(item=>item.event_date).sort().at(-1)||(month===localDate(new Date()).slice(0,7)?localDate(new Date()):month+'-01');render()}catch(e){state.recordLogs=[];state.recordTasks=[];render();toast(e.message||'读取工作记录失败',true)}}
+async function loadMonthRecords(){const month=state.recordMonth,project=state.recordProject;state.recordLogs=null;state.recordTasks=null;render();try{const result=await api('/api/logs/month?'+qs({month,project_id:project}));if(month!==state.recordMonth||project!==state.recordProject)return;state.recordLogs=result.logs;state.recordTasks=result.tasks||[];if(!state.recordDay||!state.recordDay.startsWith(month))state.recordDay=[...result.logs,...state.recordTasks].map(item=>item.event_date).sort().at(-1)||(month===localDate(new Date()).slice(0,7)?localDate(new Date()):month+'-01');render()}catch(e){state.recordLogs=[];state.recordTasks=[];render();toast(e.message||'读取工作日志失败',true)}}
 function selectHomeDate(day){if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||localDate(parseDay(day))!==day)return;state.date=day;state.homeWeek=weekOf(day);if(state.quickGoalId){const goal=state.data?.goals.find(g=>g.id===state.quickGoalId);if(goal&&goal.week_start!==(goal.period_kind==='月'?monthOf(day):weekOf(day)))state.quickGoalId=''}render()}
 function selectToday(){const today=localDate(new Date());state.date=today;state.homeWeek=weekOf(today);if(state.carryoverDay!==today){state.carryoverDay=today;state.carryoverOpen=false;state.carryoverSelection=null}if(state.recordMonth!==today.slice(0,7)){state.recordLogs=null;state.recordTasks=null}state.recordMonth=today.slice(0,7);state.recordDay=today;if(state.quickGoalId){const goal=state.data?.goals.find(g=>g.id===state.quickGoalId);if(goal&&goal.week_start!==(goal.period_kind==='月'?monthOf(today):weekOf(today)))state.quickGoalId=''}return today}
 async function refreshCurrentDay(resume=false){
@@ -123,14 +139,19 @@ async function refreshCurrentDay(resume=false){
   return calendarRefreshPromise;
 }
 function resumeCurrentDay(){refreshCurrentDay(true)}
-function page(name){if(state.page==='major'&&name!=='major'){void leaveMajor(name);return}if(dossierDirty()){showModal('unsaved-dossier',{nextPage:name});return}if(reportDirty()){showModal('unsaved-report',{nextPage:name});return}if(['home','inbox'].includes(name)){selectToday();calendarResumePending=false}state.page=name;clearTimeout(archivePollTimer);if(name==='projects'&&state.projectTab==='档案')state.archive=null;history.replaceState(null,'',name==='home'?'/':'/?page='+encodeURIComponent(name));render();if(name==='inbox')loadMonthRecords();document.getElementById('page-scroll')?.scrollTo({top:0,behavior:'instant'});document.getElementById('page-scroll')?.focus({preventScroll:true})}
+function page(name, notesConfirmed=false){if(state.page==='notes'&&name!=='notes'&&!notesConfirmed&&(notesDirty()||N.saving)){void leaveNotes(name);return}if(dossierDirty()){showModal('unsaved-dossier',{nextPage:name});return}if(reportDirty()){showModal('unsaved-report',{nextPage:name});return}if(['home','inbox'].includes(name)){selectToday();calendarResumePending=false}state.page=name;clearTimeout(archivePollTimer);if(name==='projects'&&state.projectTab==='档案')state.archive=null;history.replaceState(null,'',name==='home'?'/':'/?page='+encodeURIComponent(name));render();if(name==='inbox')loadMonthRecords();if(name==='notes')void onNotesPage();if(name==='home')void refreshHomeNotes();void refreshTaskReminders();document.getElementById('page-scroll')?.scrollTo({top:0,behavior:'instant'});document.getElementById('page-scroll')?.focus({preventScroll:true})}
 function head(title,subtitle,actions=''){return `<div class="page-head"><div><div class="eyebrow">${new Date().getFullYear()} · 工作笔记 ${esc(state.data?.product_version||'2.3')}</div><h1>${title}</h1><p>${subtitle}</p></div><div class="head-actions">${actions}</div></div>`}
 function empty(title,description,button=''){return `<div class="empty-page"><svg class="empty-notebook" viewBox="0 0 100 90" aria-hidden="true" focusable="false"><path class="empty-page-shadow" d="M23 18h51v57H23Z"/><path d="M17 13h51v57H17Z"/><path d="M27 13v57M21 22h10M21 33h10M21 44h10M21 55h10M36 28h23M36 37h23M36 46h15M58 13v14l5-3 5 3V13"/><path class="empty-pencil" d="m65 62 14-31 6 3-14 31-6 4v-7Zm12-27 6 3"/></svg><strong>${title}</strong><span>${description}</span>${button}</div>`}
 function selectProjects(selected='',blank='不关联项目'){return `<option value="">${blank}</option>`+state.data.projects.map(p=>`<option value="${p.id}" ${selected===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
 function renderPaper(markup){
+  if(main.dataset.view==='notes')captureNotesPosition();
   const changed=main.dataset.view!==state.page;
   if(changed)pageEnterUntil=performance.now()+240;
   const previousScroll=document.getElementById('page-scroll')?.scrollTop||0;
+  const previousReportIndex=document.getElementById('report-index');
+  const reportIndexScroll=[previousReportIndex?.scrollTop||0,previousReportIndex?.scrollLeft||0];
+  const previousReportDetail=document.getElementById('report-detail');
+  const reportDetailScroll=previousReportDetail?.scrollTop||0;
   const focused=document.activeElement;
   const previousFocus=main.contains(focused)?focused.id:null;
   const focusKey=main.contains(focused)&&focused.matches('[data-action]')?['action','id','q','index','date','offset'].map(key=>focused.dataset[key]||'').join('|'):null;
@@ -141,12 +162,19 @@ function renderPaper(markup){
   const content=document.createElement('div');content.id='page-scroll';content.className='page-scroll'+(performance.now()<pageEnterUntil?' page-enter':'');
   content.tabIndex=0;content.setAttribute('role','region');content.setAttribute('aria-label',names[state.page]+'正文');
   [...main.childNodes].forEach(child=>{if(child!==heading)content.appendChild(child)});main.appendChild(content);
+  if(state.page==='reports'&&!changed){
+    document.getElementById('report-index')?.scrollTo(reportIndexScroll[1],reportIndexScroll[0]);
+    const detail=document.getElementById('report-detail');
+    if(detail&&detail.dataset.reportId===previousReportDetail?.dataset.reportId)detail.scrollTop=reportDetailScroll;
+  }
+  if(state.page==='notes')restoreNotesPosition();
+  renderTaskAlerts();
   if(state.page==='settings'){const add=content.querySelector('[data-action="new-model"]');if(add)heading.querySelector('.head-actions').appendChild(add)}
   if(state.page==='reports'){heading.querySelector('[data-action="generate-week"]')?.classList.replace('outline-btn','primary-btn');heading.querySelector('[data-action="generate-month"]')?.classList.replace('primary-btn','outline-btn')}
   decorateControls(main);
   if(!changed){content.scrollTop=previousScroll;const target=previousFocus?document.getElementById(previousFocus):focusKey&&[...main.querySelectorAll('[data-action]')].find(button=>['action','id','q','index','date','offset'].map(key=>button.dataset[key]||'').join('|')===focusKey);if(target){target.focus({preventScroll:true});if(selection)target.setSelectionRange(...selection)}}
 }
-function render(){if(!state.data)return;document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===state.page);if(b.closest('.sidebar')){if(b.dataset.page===state.page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}});renderPaper(({home:homeView,major:majorView,inbox:inboxView,projects:projectsView,reports:reportsView,settings:settingsView}[state.page])())}
+function render(){if(!state.data)return;document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===state.page);if(b.closest('.sidebar')){if(b.dataset.page===state.page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}});renderPaper(({home:homeView,notes:notesView,inbox:inboxView,projects:projectsView,reports:reportsView,settings:settingsView}[state.page])())}
 
 function homeView(){
   const monday=state.homeWeek||weekOf(state.date),month=monthOf(state.date),thisWeek=monday===weekOf(localDate(new Date()));
@@ -162,24 +190,16 @@ function homeView(){
   const quick=`<section class="quick-compose panel" aria-label="添加今日事项"><form id="quick-form" class="quick-form"><label class="sr-only" for="quick-title">事项名称</label><input id="quick-title" name="title" required autocomplete="off" value="${attr(state.quickDraft)}" placeholder="记下今天要做的事…"><label class="sr-only" for="quick-project">关联事项项目</label><select id="quick-project">${selectProjects(state.quickProjectId,'暂不关联项目')}</select><button class="primary-btn" type="submit">添加</button></form>
   <div class="quick-settings"><label class="quick-interrupt"><input id="quick-interrupt" type="checkbox" ${state.quickInterrupt?'checked':''}> 临时事项</label><div class="quick-priorities" aria-label="事项优先级"><span class="quick-priority-caption">优先级</span>${qchoices.map(([q,label])=>`<button type="button" class="priority-chip ${state.quickQuadrant===q?'active':''}" data-action="quick-priority" data-q="${q}" aria-pressed="${state.quickQuadrant===q}">${label}</button>`).join('')}</div></div>
   ${state.quickGoalId?`<div class="quick-context">关联目标：${esc(goalName(state.quickGoalId))}<button type="button" data-action="clear-quick-goal" aria-label="取消关联目标">×</button></div>`:''}</section>`;
-  const notes=`<section class="panel"><div class="panel-body"><div class="label-row"><h2 class="section-title">今天的工作记录</h2><button class="text-btn" data-page="inbox">查看全部</button></div>${todayLogs.length?todayLogs.slice(0,4).map(l=>`<div class="context-item"><strong>${esc(l.body)}</strong><small>${esc(projectName(l.project_id))} · ${esc(l.kind)} · <button class="text-btn" data-action="edit-log" data-id="${l.id}">编辑</button></small></div>`).join(''):'<div class="empty-sm">记下沟通结论与今天的进展。</div>'}</div></section>`;
+  const notes=`<section class="panel"><div class="panel-body"><div class="label-row"><h2 class="section-title">今天的工作日志</h2><button class="text-btn" data-page="inbox">查看全部</button></div>${todayLogs.length?todayLogs.slice(0,4).map(l=>`<div class="context-item"><strong>${esc(l.body)}</strong><small>${esc(projectName(l.project_id))} · ${esc(l.kind)} · <button class="text-btn" data-action="edit-log" data-id="${l.id}">编辑</button></small></div>`).join(''):'<div class="empty-sm">记下沟通结论与今天的进展。</div>'}</div></section>`;
   return head('今日工作','先确定方向，再安排今天。',`<span class="head-date">${humanDay(state.date)}<small>${weekday[parseDay(state.date).getDay()]}</small></span>`)+`<div class="home-layout"><div class="home-main">
   <section class="panel goals-panel"><div class="goals-column"><div class="goals-heading"><div><h2>${thisWeek?'本周目标':'周目标'}</h2><span class="period-caption">${humanDay(monday)} — ${humanDay(addDays(monday,6))}</span></div><button class="text-btn" data-action="new-goal">＋ 添加</button></div><div class="goal-list">${weekGoals.length?weekGoals.map(goalCard).join(''):`<div class="empty-sm">${thisWeek?'本周':'这一周'}要交付什么结果？</div>`}</div></div><div class="goals-column"><div class="goals-heading"><div><h2>本月方向</h2><span class="period-caption">${parseDay(month).getMonth()+1} 月目标</span></div><button class="text-btn" data-action="new-month-goal">＋ 添加</button></div><div class="goal-list">${monthGoals.length?monthGoals.map(goalCard).join(''):'<div class="empty-sm">记下一件本月要达成的事。</div>'}</div></div></section>
-  <div class="day-strip" aria-label="选择工作日期"><button class="outline-btn week-nav" data-action="home-week" data-offset="-1">${uiIcon('chevron-left')}上一周</button><div class="week-days">${Array.from({length:7},(_,i)=>{const day=addDays(monday,i);return `<button class="day-btn ${day===state.date?'active':''}" data-action="select-day" data-date="${day}" aria-label="${day} ${weekday[parseDay(day).getDay()]}" aria-pressed="${day===state.date}"><span>${weekday[parseDay(day).getDay()]}</span><strong>${parseDay(day).getDate()}</strong></button>`}).join('')}</div><button class="outline-btn week-nav" data-action="home-week" data-offset="1">下一周${uiIcon('chevron-right')}</button><div class="date-extra"><input aria-label="选择日期" type="date" id="home-date" value="${state.date}"></div></div>${carryoverView()}${quick}
-  <section class="panel"><div class="matrix-head spread"><div><h2>今日事项</h2><p>${humanDay(state.date)} 的事项与已到期工作</p></div><span class="matrix-total">${todays.filter(t=>t.status!=='已完成').length} 项待推进 · ${todays.filter(t=>t.status==='已完成').length} 项已完成</span></div><div class="matrix">${qdefs.map(([q,title,desc])=>`<div class="quadrant" data-q="${q}"><div class="quad-head"><div class="quad-label"><span class="quad-dot"></span>${title}</div><span class="quad-count">${known.filter(t=>String(t.important)+String(t.urgent)===q).length}</span></div><div class="task-list">${known.filter(t=>String(t.important)+String(t.urgent)===q).map(taskCard).join('')||`<div class="empty-sm">${desc}</div>`}</div></div>`).join('')}</div>
-  <div class="undecided"><div class="undecided-title">待判断 <span>${unknown.length}</span></div>${unknown.map(t=>`<div class="undecided-row ${t.status==='已完成'?'completed':''}"><div class="task-card-head"><input type="checkbox" aria-label="${t.status==='已完成'?'恢复':'完成'} ${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${t.status==='已完成'?'checked':''}><button class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button></div><div class="undecided-actions">${qdefs.map(([q,label])=>`<button class="priority-chip" data-action="classify-task" data-id="${t.id}" data-q="${q}">${label}</button>`).join('')}</div>${childrenView(t)}</div>`).join('')||'<span class="muted">所有事项都已归类。</span>'}</div></section></div>
+  <div class="day-strip" aria-label="选择工作日期"><button class="outline-btn week-nav" data-action="home-week" data-offset="-1">${uiIcon('chevron-left')}上一周</button><div class="week-days">${Array.from({length:7},(_,i)=>{const day=addDays(monday,i);return `<button class="day-btn ${day===state.date?'active':''}" data-action="select-day" data-date="${day}" aria-label="${day} ${weekday[parseDay(day).getDay()]}" aria-pressed="${day===state.date}"><span>${weekday[parseDay(day).getDay()]}</span><strong>${parseDay(day).getDate()}</strong></button>`}).join('')}</div><button class="outline-btn week-nav" data-action="home-week" data-offset="1">下一周${uiIcon('chevron-right')}</button><div class="date-extra"><input aria-label="选择日期" type="date" id="home-date" value="${state.date}"></div></div><div id="carryover-slot">${carryoverView()}</div>${quick}
+  <section class="panel"><div class="matrix-head spread"><div><h2>今日事项</h2><p>${humanDay(state.date)} 的事项与已到期工作</p></div><span class="matrix-total">${todays.filter(t=>t.status!=='已完成').length} 项待推进 · ${todays.filter(t=>t.status==='已完成').length} 项已完成</span></div><div class="matrix">${qdefs.map(([q,title,desc])=>`<div class="quadrant" data-q="${q}"><div class="quad-head"><div class="quad-label"><span class="quad-dot"></span>${title}</div><span class="quad-count">${known.filter(t=>String(t.important)+String(t.urgent)===q).length}</span><button type="button" class="text-btn quadrant-add" data-action="quadrant-add" data-q="${q}" title="添加${title}事项" aria-label="添加${title}事项">${uiIcon("plus")}</button></div>${quadrantComposer(q,title)}<div class="task-list">${known.filter(t=>String(t.important)+String(t.urgent)===q).map(taskCard).join('')||`<div class="empty-sm">${desc}</div>`}</div></div>`).join('')}</div>
+  <div class="undecided"><div class="undecided-title">待判断 <span>${unknown.length}</span></div>${unknown.map(t=>`<div class="undecided-row ${t.status==='已完成'?'completed':''}"><div class="task-card-head"><input type="checkbox" aria-label="${t.status==='已完成'?'恢复':'完成'} ${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${t.status==='已完成'?'checked':''}><button class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button>${subtaskAddButton(t)}</div><div class="undecided-actions">${qdefs.map(([q,label])=>`<button class="priority-chip" data-action="classify-task" data-id="${t.id}" data-q="${q}">${label}</button>`).join('')}</div>${childrenView(t)}</div>`).join('')||'<span class="muted">所有事项都已归类。</span>'}</div></section></div>
   ${scratchView()}</div>`;
 }
-function carryoverView(){
-  const info=state.data.carryover;
-  if(!info||info.confirmed||!info.tasks?.length||info.date!==localDate(new Date())||state.date!==info.date)return '';
-  if(state.carryoverDay!==info.date){state.carryoverDay=info.date;state.carryoverOpen=false;state.carryoverSelection=null}
-  const chosen=new Set(state.carryoverSelection===null||state.carryoverSelection===undefined?info.tasks.map(t=>t.id):state.carryoverSelection);
-  const count=info.tasks.filter(t=>chosen.has(t.id)).length;
-  return `<section class="carryover-notice ${state.carryoverOpen?'expanded':''}" aria-label="昨日未完成事项"><button type="button" class="carryover-toggle" data-action="toggle-carryover" aria-expanded="${state.carryoverOpen}" aria-controls="carryover-list">${uiIcon('clock')}<span><strong>你昨天有 ${info.tasks.length} 项未完成的待办事项</strong><small>是否要加入到今天的待办事项当中？</small></span>${uiIcon('chevron-right','carryover-chevron')}</button>${state.carryoverOpen?`<div id="carryover-list" class="carryover-list"><div class="carryover-list-tools"><span>已选择 ${count} / ${info.tasks.length} 项</span><div><button type="button" class="text-btn" data-action="carryover-select-all">全选</button><button type="button" class="text-btn" data-action="carryover-clear">清空</button></div></div>${info.tasks.map(t=>`<label class="carryover-item" for="carryover-${attr(t.id)}"><input id="carryover-${attr(t.id)}" type="checkbox" data-carryover-id="${attr(t.id)}" ${chosen.has(t.id)?'checked':''}><span><strong>${esc(t.title)}</strong><small>${esc(projectName(t.project_id))} · ${esc(t.status)}${t.important!==null&&t.urgent!==null?' · '+esc((t.important?'重要':'不重要')+(t.urgent?'紧急':'不紧急')):''}</small></span></label>`).join('')}<div class="carryover-confirm"><p>所选事项移到今天，昨日工作记录中将移除；未选事项保留原日期。确认后今天不再提示。</p><button type="button" class="primary-btn" data-action="confirm-carryover">${count?`加入今天（${count} 项）并确认`:'暂不加入，确认'}</button></div></div>`:''}</section>`;
-}
 function goalCard(g){const taskCount=state.data.tasks.filter(t=>t.goal_id===g.id).length;return `<div class="goal-card ${g.status==='已完成'?'done':''}"><button class="goal-title" data-action="edit-goal" data-id="${g.id}">${esc(g.title)}</button><div class="goal-line"><span class="goal-project">${esc(projectName(g.project_id))}</span><span class="goal-status">${esc(g.status)}</span></div><details class="goal-tools"><summary aria-label="目标操作：${attr(g.title)}">···</summary><div class="goal-actions"><button class="text-btn" data-action="goal-task" data-id="${g.id}">＋ 今日动作</button><button class="text-btn" data-action="edit-goal" data-id="${g.id}">编辑目标</button><button class="text-btn" data-action="toggle-goal" data-id="${g.id}">${g.status==='已完成'?'重开目标':'完成目标'}</button><span class="goal-task-count">${taskCount} 项关联事项</span></div></details></div>`}
-function taskCard(t){const done=t.status==='已完成';const pills=[t.project_id?`<span class="pill project">${esc(projectName(t.project_id))}</span>`:'',t.goal_id?`<span class="pill">目标：${esc(goalName(t.goal_id))}</span>`:'',t.is_interrupt?'<span class="pill interrupt">临时插单</span>':'',t.status==='等待反馈'?'<span class="pill wait">等待反馈</span>':'',t.due_date?`<span class="pill">截止 ${esc(t.due_date.slice(5))}</span>`:''].join('');return `<div class="task-card ${done?'completed':''}" draggable="true" data-task-id="${attr(t.id)}" title="拖动可调整重要与紧急"><div class="task-card-head"><input type="checkbox" aria-label="${done?'恢复':'完成'} ${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${done?'checked':''}><button class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button></div><div class="task-meta">${pills}</div>${childrenView(t)}</div>`}
+function taskCard(t){const done=t.status==='已完成';const pills=[t.project_id?`<span class="pill project">${esc(projectName(t.project_id))}</span>`:'',t.goal_id?`<span class="pill">目标：${esc(goalName(t.goal_id))}</span>`:'',t.is_interrupt?'<span class="pill interrupt">临时插单</span>':'',t.status==='等待反馈'?'<span class="pill wait">等待反馈</span>':'',t.due_date?`<span class="pill">截止 ${esc(t.due_date.slice(5))}</span>`:''].join('');return `<div class="task-card ${done?'completed':''}" draggable="true" data-task-id="${attr(t.id)}" title="拖动可调整重要与紧急"><div class="task-card-head"><input type="checkbox" aria-label="${done?'恢复':'完成'} ${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${done?'checked':''}><button class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button>${subtaskAddButton(t)}</div>${pills?`<div class="task-meta">${pills}</div>`:''}${childrenView(t)}</div>`}
 
 function dailyTaskRow(t){const done=t.status==='已完成';return `<article class="daily-task ${done?'completed':''}"><input type="checkbox" class="daily-task-checkbox" data-action="toggle-record-task" data-id="${attr(t.id)}" aria-label="${done?'恢复未完成':'标记完成'}：${attr(t.title)}" ${done?'checked':''}><div class="daily-task-content"><button type="button" class="daily-task-title" data-action="edit-record-task" data-id="${attr(t.id)}">${esc(t.title)}</button><div class="daily-task-meta"><span>${esc(projectName(t.project_id))}</span><span>${esc(t.is_interrupt?'临时插单':'事项')}</span><span>${esc(t.status)}</span>${t.due_date?`<span>截止 ${esc(t.due_date)}</span>`:''}</div>${t.details?`<div class="record-task-details document-body">${t.details_html?safeRich(t.details_html):esc(t.details)}</div>`:''}${childrenView(t)}</div><div class="daily-task-actions"><button type="button" class="text-btn" data-action="edit-record-task" data-id="${attr(t.id)}">编辑</button><button type="button" class="text-btn danger-text" data-action="delete-task" data-id="${attr(t.id)}">删除</button></div></article>`}
 
@@ -193,21 +213,21 @@ function inboxView(){
   const openTasks=dayTasks.filter(t=>t.status!=='已完成'),doneTasks=dayTasks.filter(t=>t.status==='已完成');
   const activeDays=new Set([...byDay.keys(),...taskByDay.keys()]).size;
   const monthTitle=`${first.getFullYear()} 年 ${first.getMonth()+1} 月`;
-  return head('工作记录','每天在工作台记下的进展，都会汇到这里。按日回看，也可以导出整月记录。',`<button class="primary-btn" data-action="new-log">＋ 记一条工作</button>`)+
-  `<div class="journal-layout"><section class="record-month-panel panel"><div class="record-month-head"><div><span class="eyebrow">月份索引</span><h2>${monthTitle}</h2><p>${logs===null?'正在读取记录……':`有内容 ${activeDays} 天 · ${logs.length} 条记录 · ${tasks.length} 项事项动态`}</p></div><div class="record-month-controls"><button type="button" class="outline-btn icon-button" data-action="record-month" data-offset="-1" aria-label="上一个月">‹</button><input id="record-month-input" type="month" value="${month}" aria-label="选择工作记录月份"><button type="button" class="outline-btn icon-button" data-action="record-month" data-offset="1" aria-label="下一个月">›</button></div></div>
-  <div class="record-toolbar"><label>项目 <select id="record-filter" aria-label="按项目筛选记录">${selectProjects(state.recordProject,'全部项目')}</select></label><button type="button" class="outline-btn" data-action="export-record-month" ${logs===null?'disabled':''}>导出整月 Markdown</button></div>
+  return head('工作日志','每天在工作台记下的进展，都会汇到这里。按日回看，也可以选择日期范围导出。',`<button class="outline-btn" data-action="records-weekly">写周报</button><button class="primary-btn" data-action="new-log">＋ 记一条工作</button>`)+
+  `<div class="journal-layout"><section class="record-month-panel panel"><div class="record-month-head"><div><span class="eyebrow">月份索引</span><h2>${monthTitle}</h2><p>${logs===null?'正在读取记录……':`有内容 ${activeDays} 天 · ${logs.length} 条记录 · ${tasks.length} 项事项动态`}</p></div><div class="record-month-controls"><button type="button" class="outline-btn icon-button" data-action="record-month" data-offset="-1" aria-label="上一个月">‹</button><input id="record-month-input" type="month" value="${month}" aria-label="选择工作日志月份"><button type="button" class="outline-btn icon-button" data-action="record-month" data-offset="1" aria-label="下一个月">›</button></div></div>
+  <div class="record-toolbar"><label>项目 <select id="record-filter" aria-label="按项目筛选记录">${selectProjects(state.recordProject,'全部项目')}</select></label><button type="button" class="outline-btn" data-action="export-record-month" ${logs===null?'disabled':''}>导出工作日志</button></div>
   <div class="record-weekdays" aria-hidden="true">${['一','二','三','四','五','六','日'].map(d=>`<span>周${d}</span>`).join('')}</div>
   <div class="record-calendar">${Array.from({length:(first.getDay()+6)%7},()=>'<span class="record-spacer" aria-hidden="true"></span>').join('')}${Array.from({length:daysInMonth},(_,index)=>{const day=`${month}-${String(index+1).padStart(2,'0')}`;const entries=byDay.get(day)||[],items=taskByDay.get(day)||[];const preview=[...entries.map(l=>({text:l.body,done:false})),...items.map(t=>({text:t.title,done:t.status==='已完成'}))];const note=[entries.length?`${entries.length} 记`:null,items.length?`${items.length} 事`:null].filter(Boolean).join(' · ');return `<button type="button" class="record-day-card ${day===chosen?'selected':''} ${preview.length?'has-records':''}" data-action="record-day" data-date="${day}" aria-label="${day}，${entries.length} 条记录，${items.length} 项事项动态"><span class="record-day-top"><strong>${index+1}</strong><small>${note||''}</small></span><span class="record-day-preview">${preview.length?preview.slice(0,2).map(item=>`<span class="${item.done?'completed-preview':''}">${esc(item.text)}</span>`).join(''):day===localDate(new Date())?'<span>＋ 记录今天</span>':''}</span></button>`}).join('')}</div></section>
-  <section class="record-detail panel"><div class="record-detail-head"><div><span class="eyebrow">每日笔记</span><h2>${esc(chosen)} · ${weekday[parseDay(chosen).getDay()]}</h2><p>${dayLogs.length} 条记录 · ${dayTasks.length} 项事项${state.recordProject?' · '+esc(projectName(state.recordProject)):''}</p></div><div class="record-detail-actions"><button type="button" class="text-btn" data-action="new-day-log" data-date="${chosen}">＋ 记录这一天</button><button type="button" class="outline-btn" data-action="new-day-task" data-date="${chosen}">＋ 添加事项</button></div></div><div class="record-detail-list">${logs===null?'<p class="empty-sm">正在读取……</p>':dayLogs.map(l=>`<article class="record-detail-item"><div class="record-detail-meta"><span class="pill project">${esc(projectName(l.project_id))}</span><span>${esc(l.kind)}</span><button type="button" class="text-btn" data-action="edit-log" data-id="${l.id}">编辑</button></div><p>${esc(l.body)}</p></article>`).join('')+(openTasks.length?`<div class="daily-task-group-label">待推进 · ${openTasks.length}</div>${openTasks.map(dailyTaskRow).join('')}`:'')+(doneTasks.length?`<div class="daily-task-group-label completed-label">已完成 · ${doneTasks.length}</div>${doneTasks.map(dailyTaskRow).join('')}`:'')||'<p class="empty-sm">这一天还没有内容。点击“记录这一天”或“添加事项”开始。</p>'}</div></section></div>`;
+  <section class="record-detail panel"><div class="record-detail-head"><div><span class="eyebrow">每日笔记</span><h2>${esc(chosen)} · ${weekday[parseDay(chosen).getDay()]}</h2><p>${dayLogs.length} 条记录 · ${dayTasks.length} 项事项${state.recordProject?' · '+esc(projectName(state.recordProject)):''}</p></div><div class="record-detail-actions"><button type="button" class="outline-btn" data-action="new-day-task" data-date="${chosen}">＋ 添加事项</button></div></div><div class="record-detail-list">${logs===null?'<p class="empty-sm">正在读取……</p>':dayLogs.map(l=>`<article class="record-detail-item"><div class="record-detail-meta"><span class="pill project">${esc(projectName(l.project_id))}</span><span>${esc(l.kind)}</span><button type="button" class="text-btn" data-action="edit-log" data-id="${l.id}">编辑</button></div><p>${esc(l.body)}</p></article>`).join('')+(openTasks.length?`<div class="daily-task-group-label">待推进 · ${openTasks.length}</div>${openTasks.map(dailyTaskRow).join('')}`:'')+(doneTasks.length?`<div class="daily-task-group-label completed-label">已完成 · ${doneTasks.length}</div>${doneTasks.map(dailyTaskRow).join('')}`:'')||'<p class="empty-sm">这一天还没有内容。点击“添加事项”开始，或在页头记一条工作。</p>'}</div></section></div>`;
 }
 
 function dossierDirty(){return state.dossierEdit&&state.dossierEdit.body!==state.dossierEdit.original}
 function projectsView(){
-  const projects=state.data.projects,p=state.personalFiles?null:projects.find(x=>x.id===state.project);
-  if(!p&&!state.personalFiles&&projects.length){state.project=projects[0].id;return projectsView()}
-  const heading=head('项目管理','管理项目档案与本机文件，查看会议和汇报的实际保存位置。',`<button class="primary-btn" data-action="new-project">＋ 新增项目</button>`);
-  if(!p&&!state.personalFiles)return heading+empty('还没有项目','接入一个已有项目文件夹，建立第一份档案。','<button class="primary-btn" data-action="new-project">新增项目</button>');
-  return heading+`<div class="content-grid"><div class="panel sidebar-panel">${projects.map(x=>`<button class="project-choice ${x.id===state.project&&!state.personalFiles?'active':''}" data-action="select-project" data-id="${x.id}"><strong>${esc(x.name)}</strong><small>${esc(readableStatus(x.archive_status))}</small></button>`).join('')}${state.personalFiles?'<div class="project-choice active"><strong>未关联项目</strong><small>个人会议与汇报</small></div>':''}</div><section class="panel project-detail"><div class="panel-body dossier-project-head"><div><h2 class="section-title">${p?esc(p.name):'未关联项目'}</h2><p class="path-line">${p?esc(p.root):esc(state.data.data_dir+' / 个人记录 / 未关联项目')}</p></div>${p?`<div class="row row-wrap"><button class="text-btn" data-action="edit-project">项目信息</button><button class="text-btn danger-text" data-action="delete-project" ${state.dossierJob?.status==='整理中'?'disabled':''}>删除项目</button></div>`:''}</div><div class="tabs">${p?`<button class="tab ${state.projectTab==='档案'?'active':''}" data-action="project-tab" data-tab="档案">项目档案</button>`:''}<button class="tab ${state.projectTab==='文件'||state.personalFiles?'active':''}" data-action="project-tab" data-tab="文件">文件管理</button></div><div id="project-content">${state.projectTab==='文件'||state.personalFiles?filesView(p):state.projectTab==='需求'?requirementsView(p):archiveView(p)}</div></section></div>`
+  const projects=state.data.projects,p=projects.find(x=>x.id===state.project);
+  if(!p&&projects.length){state.project=projects[0].id;return projectsView()}
+  const heading=head('项目管理','管理项目档案与本机文件。',`<button class="primary-btn" data-action="new-project">＋ 新增项目</button>`);
+  if(!p)return heading+empty('还没有项目','接入一个已有项目文件夹，建立第一份档案。','<button class="primary-btn" data-action="new-project">新增项目</button>');
+  return heading+`<div class="content-grid"><div class="panel sidebar-panel">${projects.map(x=>`<button class="project-choice ${x.id===state.project?'active':''}" data-action="select-project" data-id="${x.id}"><strong>${esc(x.name)}</strong><small>${esc(readableStatus(x.archive_status))}</small></button>`).join('')}</div><section class="panel project-detail"><div class="panel-body dossier-project-head"><div><h2 class="section-title">${p?esc(p.name):'未关联项目'}</h2><p class="path-line">${p?esc(p.root):esc(state.data.data_dir+' / 个人记录 / 未关联项目')}</p></div>${p?`<div class="row row-wrap"><button class="text-btn" data-action="edit-project">项目信息</button><button class="text-btn danger-text" data-action="delete-project" ${state.dossierJob?.status==='整理中'?'disabled':''}>删除项目</button></div>`:''}</div><div class="tabs">${p?`<button class="tab ${state.projectTab==='档案'?'active':''}" data-action="project-tab" data-tab="档案">项目档案</button>`:''}<button class="tab ${state.projectTab==='文件'?'active':''}" data-action="project-tab" data-tab="文件">文件管理</button></div><div id="project-content">${state.projectTab==='文件'?filesView(p):state.projectTab==='需求'?requirementsView(p):archiveView(p)}</div></section></div>`
 }
 function archiveView(p){
   if(!state.archive||state.archive.project!==p.id){getArchive(p.id);return '<div class="project-detail-body"><p class="muted">正在读取项目档案……</p></div>'}
@@ -225,12 +245,36 @@ async function getArchive(pid){try{const a=await api('/api/dossier?'+qs({project
 function scheduleDossierPoll(pid){clearTimeout(archivePollTimer);if(state.dossierJob?.status!=='整理中')return;archivePollTimer=setTimeout(async()=>{if(state.project!==pid||state.page!=='projects')return;try{state.dossierJob=await api('/api/dossier/job?'+qs({id:state.dossierJob.id}));if(state.dossierJob.status!=='整理中'){state.archive=null;await load();toast(state.dossierJob.detail,state.dossierJob.status==='失败');return}render();scheduleDossierPoll(pid)}catch(e){toast(e.message,true)}},1400)}
 function reportDirty(){return state.reportEditing&&(state.manualReport?!!state.reportDraft?.trim():state.reportDraft!==null&&state.reportDraft!==state.data?.reports.find(r=>r.id===state.report)?.body)}
 function reportsView(){
-  const manual=state.manualReport,selected=manual?{kind:manual.kind,period_start:manual.start,period_end:addDays(manual.end,1),body:''}:state.data.reports.find(r=>r.id===state.report);
-  const heading=head('工作报告','保存与查看周报、月报。',`<button class="primary-btn" data-action="create-report">创建报告</button>`);
-  if(!selected)return heading+`<div class="report-index">${state.data.reports.map(r=>`<div class="report-list-row"><span class="report-type ${r.kind==='月报'?'monthly':'weekly'}">${esc(r.kind)}</span><div class="report-list-meta"><strong>${esc(r.period_start)} 至 ${esc(addDays(r.period_end,-1))}</strong><small>创建于 ${esc(r.created_at.slice(0,16).replace('T',' '))}</small></div><button class="report-arrow" data-action="open-report" data-id="${r.id}" aria-label="查看${attr(r.kind)} ${attr(r.period_start)}至${attr(addDays(r.period_end,-1))}">${uiIcon('chevron-right')}</button></div>`).join('')||empty('还没有报告','点击创建报告，可由 AI 生成，也可以手动编写。')}</div>`;
-  return heading+`<article class="report-sheet"><div class="spread report-heading"><div><h2 class="section-title">${esc(selected.kind)}${manual?' · 手动创建':''}</h2><div class="report-period">${esc(selected.period_start)} — ${esc(addDays(selected.period_end,-1))}</div><p class="hint">${manual?'输入正文后点击保存，报告才会加入清单。':state.reportEditing?'修改后请保存，下载使用已保存版本。':'可编辑或下载已保存的报告。'}</p></div><div class="row report-actions">${state.reportEditing?'':`<button class="primary-btn" data-action="edit-report">编辑正文</button>`}${manual?'':`<button class="outline-btn" data-action="download-report">下载 Markdown</button><button class="outline-btn" data-action="download-report-docx">下载 Word</button>`}<button class="outline-btn" data-action="close-report">返回列表</button></div></div>${state.reportEditing?`<textarea class="report-textarea" id="report-body" maxlength="250000" aria-label="报告正文" placeholder="输入报告内容…">${esc(state.reportDraft??selected.body)}</textarea><div class="form-actions report-edit-actions"><button class="outline-btn" data-action="${manual?'close-report':'cancel-report-edit'}">${manual?'取消创建':'取消修改'}</button><button class="primary-btn" data-action="${manual?'save-manual-report':'save-report'}">${manual?'保存报告':'保存修改'}</button></div>`:`<div class="report-reader document-body">${renderMarkdown(selected.body)}</div>`}</article>`;
+  const manual=state.manualReport,reports=state.data.reports;
+  const saved=reports.find(r=>r.id===state.report)||reports[0];
+  if(!manual)state.report=saved?.id||null;
+  const selected=manual?{kind:manual.kind,period_start:manual.start,period_end:addDays(manual.end,1),body:''}:saved;
+  const heading=head('工作报告','',`<button class="primary-btn" data-action="create-report">创建报告</button>`);
+  const list=reports.map(report=>`<button type="button" class="report-entry" data-action="open-report" data-id="${attr(report.id)}" aria-controls="report-detail" ${!manual&&report.id===state.report?'aria-current="true"':''}>
+    <span class="report-entry-top"><span class="report-type ${report.kind==='月报'?'monthly':'weekly'}">${esc(report.kind)}</span>${uiIcon('chevron-right')}</span>
+    <strong>${esc(report.period_start)} 至 ${esc(addDays(report.period_end,-1))}</strong>
+    <small>创建于 ${esc(report.created_at.slice(0,16).replace('T',' '))}</small></button>`).join('');
+  const reader=selected?`<div class="report-heading"><div><h2 class="section-title">${esc(selected.kind)}${manual?' · 手动创建':''}</h2><div class="report-period">${esc(selected.period_start)} — ${esc(addDays(selected.period_end,-1))}</div></div>
+    <div class="row report-actions">${state.reportEditing?'':`<button class="primary-btn" data-action="edit-report">编辑正文</button>`}
+    ${manual?'':`<button class="outline-btn" data-action="download-report">下载 Markdown</button><button class="outline-btn" data-action="download-report-docx">下载 Word</button>`}</div></div>
+    ${state.reportEditing?`<textarea class="report-textarea" id="report-body" maxlength="250000" aria-label="报告正文" placeholder="输入报告内容…">${esc(state.reportDraft??selected.body)}</textarea>
+    <div class="form-actions report-edit-actions"><button class="outline-btn" data-action="${manual?'close-report':'cancel-report-edit'}">${manual?'取消创建':'取消修改'}</button><button class="primary-btn" data-action="${manual?'save-manual-report':'save-report'}">${manual?'保存报告':'保存修改'}</button></div>`:`<div class="report-reader document-body">${renderMarkdown(selected.body)}</div>`}`
+    :empty('还没有报告','点击创建报告，可由 AI 生成，也可以手动编写。');
+  return heading+`<div class="report-layout"><nav class="report-sidebar panel" aria-label="报告列表">
+    <h2>报告列表</h2><div class="report-index" id="report-index">${list||'<p class="hint">暂无已保存报告</p>'}</div>
+    </nav><article id="report-detail" class="report-detail panel" aria-label="报告详情" data-report-id="${attr(manual?'draft':saved?.id||'')}" tabindex="0">${reader}</article></div>`;
 }
-function settingsView(){const active=state.data.active_model;return head('设置','配置模型、自动整理时点与数据备份。记录与档案编辑不依赖模型。')+`<div class="settings-grid"><section class="panel settings-card"><h2>模型连接</h2><p class="hint">云端 API Key 由 Windows 加密后保存在本机。Ollama 连接本机模型，严格本地项目不会自动切换到云端。</p><div>${state.data.models.map(m=>`<div class="model-row spread"><div><strong>${esc(m.name)}</strong><div class="hint">${m.provider==='ollama'?'Ollama 本地':'云端 API'} · ${esc(m.model)}${active===m.id?' · 当前使用':''}</div></div><div class="row">${active!==m.id?`<button class="text-btn" data-action="activate-model" data-id="${m.id}">设为当前</button>`:''}<button class="text-btn" data-action="test-model" data-id="${m.id}">测试</button><button class="text-btn danger-text" data-action="delete-model" data-id="${m.id}">删除</button></div></div>`).join('')||'<p class="muted">尚未配置模型。项目档案和报告仍可根据已记录事实生成。</p>'}</div><div class="row row-wrap" style="margin-top:15px"><button class="primary-btn" data-action="new-model">＋ 添加连接</button><button class="outline-btn" data-action="detect-ollama">检测 Ollama</button>${active?'<button class="quiet-btn" data-action="disable-model">停用模型</button>':''}</div></section><section class="panel settings-card"><h2>自动整理与数据</h2>${state.data.data_dir?`<div class="field"><label>数据存储位置</label><p class="hint" style="overflow-wrap:anywhere">${esc(state.data.data_dir)}</p></div>`:''}<div class="field"><label for="archive-hour">每日档案更新时点</label><select id="archive-hour">${Array.from({length:24},(_,i)=>`<option value="${i}" ${String(i)===state.data.archive_hour?'selected':''}>${String(i).padStart(2,'0')}:00</option>`).join('')}</select></div><p class="hint">工作台运行时到点更新；关机或退出后，下次启动补上最近一次。项目文件不会被搬迁。</p><div class="row row-wrap"><button class="primary-btn" data-action="save-settings">保存设置</button><button class="outline-btn" data-action="backup">备份工作台数据</button></div><p class="hint">备份只包含工作台数据库。原项目文件夹请用日常文件备份方式单独保存。</p></section></div>`}
+function openReport(id){
+  if(id===state.report&&!state.manualReport)return;
+  if(reportDirty())return showModal('unsaved-report',{nextReport:id});
+  if(!state.data.reports.some(report=>report.id===id))return;
+  state.manualReport=null;state.report=id;state.reportEditing=false;state.reportDraft=null;
+  render();
+  if(matchMedia('(max-width: 767px)').matches){
+    document.getElementById('report-detail')?.focus();
+  }
+}
+function settingsView(){const active=state.data.active_model;return head('设置','配置模型、自动整理时点与数据备份。记录与档案编辑不依赖模型。')+`<div class="settings-grid"><section class="panel settings-card"><h2>模型连接</h2><p class="hint">云端 API Key 由 Windows 加密后保存在本机。Ollama 连接本机模型，严格本地项目不会自动切换到云端。</p><div>${state.data.models.map(m=>`<div class="model-row spread"><div><strong>${esc(m.name)}</strong><div class="hint">${m.provider==='ollama'?'Ollama 本地':'云端 API'} · ${esc(m.model)}${active===m.id?' · 当前使用':''}</div></div><div class="row">${active!==m.id?`<button class="text-btn" data-action="activate-model" data-id="${m.id}">设为当前</button>`:''}<button class="text-btn" data-action="test-model" data-id="${m.id}">测试</button><button class="text-btn danger-text" data-action="delete-model" data-id="${m.id}">删除</button></div></div>`).join('')||'<p class="muted">尚未配置模型。项目档案和报告仍可根据已记录事实生成。</p>'}</div><div class="row row-wrap" style="margin-top:15px"><button class="primary-btn" data-action="new-model">＋ 添加连接</button><button class="outline-btn" data-action="detect-ollama">检测 Ollama</button>${active?'<button class="quiet-btn" data-action="disable-model">停用模型</button>':''}</div></section><section class="panel settings-card"><h2>自动整理与数据</h2>${state.data.data_dir?`<div class="field"><label>数据存储位置</label><p class="hint" style="overflow-wrap:anywhere">${esc(state.data.data_dir)}</p></div>`:''}<div class="field"><label for="archive-hour">每日档案更新时点</label><select id="archive-hour">${Array.from({length:24},(_,i)=>`<option value="${i}" ${String(i)===state.data.archive_hour?'selected':''}>${String(i).padStart(2,'0')}:00</option>`).join('')}</select></div><p class="hint">工作台运行时到点更新；关机或退出后，下次启动补上最近一次。项目文件不会被搬迁。</p><div class="row row-wrap"><button class="primary-btn" data-action="save-settings">保存设置</button><button class="outline-btn" data-action="backup">备份工作台数据</button></div><p class="hint">备份只包含工作台数据库。会议录音（数据目录中的 meeting-audio）与原项目文件夹请单独备份。</p></section></div>`}
 
 function showModal(kind,data={}){
   state.modalKind=kind;state.editing=data;
@@ -245,14 +289,14 @@ function showModal(kind,data={}){
     title=data.id?`编辑${data.period_kind==='月'?'本月':'本周'}目标`:`添加${data.period_kind==='月'?'本月':'本周'}目标`;sub='写清楚要达成的结果，详细事项可以随后关联。';fields=`<div class="field full"><label>目标名称 *</label><input name="title" required autofocus value="${attr(data.title||'')}" placeholder="例如：完成需求方案评审"></div><div class="field full"><label>所属项目</label><select name="project_id">${selectProjects(data.project_id||'')}</select></div>`;
     if(!data.id&&data.period_kind!=='月'&&data.week_start){title=data.week_start===weekOf(localDate(new Date()))?'添加本周目标':'添加周目标';sub=`目标所属周：${data.week_start} 至 ${addDays(data.week_start,6)}。写清楚要达成的结果。`}
   }else if(kind==='log'){
-    title=data.id?'编辑工作记录':'随手记录';sub='工作进展、已完成的协调、临时要求都可以直接记录。';fields=`<div class="field full"><label>记录内容 *</label><textarea name="body" rows="5" required autofocus placeholder="发生了什么、结果是什么、还需要跟进什么">${esc(data.body||'')}</textarea></div><div class="field"><label>关联项目</label><select name="project_id">${selectProjects(data.project_id||'','先不关联')}</select></div><div class="field"><label>发生日期</label><input name="event_date" type="date" value="${attr(data.event_date||state.date)}"></div><div class="field full"><label>记录类型</label><select name="kind">${['随手记录','工作进展','结果记录','会议纪要','决策与变更','个人复盘'].map(x=>`<option value="${x}" ${x===(data.kind||'随手记录')?'selected':''}>${x}</option>`).join('')}</select></div>`;
+    title=data.id?'编辑工作日志':'记工作日志';sub='工作进展、已完成的协调、临时要求都可以直接记录。';fields=`<div class="field full"><label>记录内容 *</label><textarea name="body" rows="5" required autofocus placeholder="发生了什么、结果是什么、还需要跟进什么">${esc(data.body||'')}</textarea></div><div class="field"><label>关联项目</label><select name="project_id">${selectProjects(data.project_id||'','先不关联')}</select></div><div class="field"><label>发生日期</label><input name="event_date" type="date" value="${attr(data.event_date||state.date)}"></div><div class="field full"><label>记录类型</label><select name="kind">${['随手记录','工作进展','结果记录','会议纪要','决策与变更','个人复盘'].map(x=>`<option value="${x}" ${x===(data.kind||'随手记录')?'selected':''}>${x}</option>`).join('')}</select></div>`;
   }else if(kind==='project'){
     title='接入本地项目文件夹';sub='使用原有文件夹和文件。工作台会在里面创建“_项目档案”。';fields=`<div class="field full"><label for="project-root">项目文件夹路径 *</label><div class="row folder-input-row"><input name="root" id="project-root" required placeholder="选择或粘贴文件夹路径"><button type="button" class="outline-btn" data-action="pick-folder">浏览文件夹</button></div><div id="folder-browser" class="folder-browser" hidden></div></div><div class="field full"><label>项目名称</label><input name="name" placeholder="不填写则使用文件夹名"></div><div class="field full"><label>项目背景</label><textarea name="background" rows="2" placeholder="可以稍后补充"></textarea></div><div class="field full"><label>项目目标</label><textarea name="objective" rows="2" placeholder="可以稍后补充"></textarea></div><label class="checkbox-row full"><input type="checkbox" name="local_only"> 项目内容只交给本地模型处理</label>`;
     if(state.data.portable_mode)fields+=`<label class="checkbox-row full"><input type="checkbox" name="copy_into_workspace" checked> 复制到工具包内，换电脑时一起带走</label><p class="hint full">勾选后工作台管理的是工具包内的副本；原文件夹不会同步更新。</p>`;
   }else if(kind==='project-edit'){
     title='编辑项目信息';sub='背景与目标会显示在项目档案里。';fields=`<div class="field full"><label>项目名称</label><input name="name" required value="${attr(data.name||'')}"></div><div class="field full"><label>背景</label><textarea name="background" rows="3">${esc(data.background||'')}</textarea></div><div class="field full"><label>目标</label><textarea name="objective" rows="3">${esc(data.objective||'')}</textarea></div><label class="checkbox-row full"><input type="checkbox" name="local_only" ${data.local_only?'checked':''}> 只交给本地模型处理</label>`;
   }else if(kind==='delete-project'){
-    title='删除项目';sub='从项目列表移除，并停止自动整理。本地文件、档案和历史工作记录保留；重新接入同一文件夹可恢复项目。';fields=`<div class="field full delete-warning">${esc(data.name)}</div>`;
+    title='删除项目';sub='从项目列表移除，并停止自动整理。本地文件、档案和历史工作日志保留；重新接入同一文件夹可恢复项目。';fields=`<div class="field full delete-warning">${esc(data.name)}</div>`;
   }else if(kind==='dossier-template'||kind==='dossier-material'){
     const profile=state.data.models.find(m=>m.id===state.data.active_model),cloud=profile?.provider==='online';
     title=kind==='dossier-template'?'设置项目档案模板':'补充项目资料';sub=kind==='dossier-template'?'上传模板或粘贴文本。模型会规范标题层级，并把现有档案按模板重新组织。':'上传资料或粘贴文本。模型会合并已有内容，按当前模板更新档案。';
@@ -268,7 +312,7 @@ function showModal(kind,data={}){
   }else if(kind==='delete-file'){
     title='删除项目文件';sub='确认后会把文件移入 Windows 回收站，可从回收站恢复。';fields=`<div class="field full delete-warning">${esc(data.path||'')}</div>`;
   }else if(kind==='delete-task'){
-    title='删除事项';sub='确认后将从工作台和工作记录中移除这条事项及其子事项。';fields=`<div class="field full delete-warning">${esc(data.title||'')}</div>`;
+    title='删除事项';sub='确认后将从工作台和工作日志中移除这条事项及其子事项。';fields=`<div class="field full delete-warning">${esc(data.title||'')}</div>`;
   }else if(kind==='ai-load'){
     const activeModel=state.data.models.find(item=>item.id===state.data.active_model);
     title=data.mode==='full'?'AI 全量加载项目文件':'AI 增量加载近 3 天文件';sub=`任务会在后台运行，完成后自动更新项目档案。${activeModel?.provider==='online'?'当前选择的是云端模型，可读取的文件正文会发送至已配置的模型 API。':'当前选择的是本地模型。'}模型调用可能耗时并产生费用。`;fields=`<div class="field full ai-preview"><strong>本次预计检查 ${data.selected_files} 个文件</strong><p>项目目录共 ${data.total_files} 个文件；其中 ${data.readable_candidates} 个文件可尝试提取正文，${data.index_only_candidates} 个仅登记路径或因超过 ${data.limit_mb} MB 无法提取。${data.inaccessible_paths?`其中 ${data.inaccessible_paths} 个路径无法访问。`:''}${data.deleted_files?`另发现 ${data.deleted_files} 个已移出或删除的文件。`:''}</p><p>全量文件清单将保存到项目的“_项目档案/文件索引.md”。无法读取的内容不会作为已理解的事实。</p></div>`;
@@ -316,13 +360,19 @@ async function submitModal(form){const d=Object.fromEntries(new FormData(form));
 
 function focusQuick(kind,goal=null){state.quickKind=kind;state.quickGoalId=goal?.id||'';if(goal)state.quickProjectId=goal.project_id||'';if(state.page!=='home')page('home');else render();const input=document.getElementById('quick-title');input?.focus();input?.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})}
 async function saveQuick(form){
+  if(form.dataset.saving)return;
   const title=form.elements.title.value.trim();if(!title)throw new Error('先写下事项');
+  form.dataset.saving='1';
+  try{
   const project_id=document.getElementById('quick-project')?.value||'',q=state.quickQuadrant;state.quickProjectId=project_id;
   await api('/api/tasks',{method:'POST',body:{title,project_id,goal_id:state.quickGoalId||'',planned_date:state.date,is_interrupt:state.quickInterrupt,important:q==='?'?null:Number(q[0]),urgent:q==='?'?null:Number(q[1])}});
   state.quickGoalId='';state.quickDraft='';state.quickQuadrant='?';state.quickInterrupt=false;await load();document.getElementById('quick-title')?.focus();toast('今日事项已添加');
+  }finally{delete form.dataset.saving}
 }
 
 async function handle(action,el){
+  if(await handleTaskAlert(action))return;
+  if(await handleNotes(action,el))return;
   if(await handleV2(action,el))return;
   if(['generate-week','generate-month'].includes(action)&&reportDirty())return showModal('unsaved-report',{nextAction:action});
   if(action==='close-modal')return closeModal();
@@ -335,21 +385,19 @@ async function handle(action,el){
   if(action==='toggle-carryover'){state.carryoverOpen=!state.carryoverOpen;return render()}
   if(action==='carryover-select-all'){state.carryoverSelection=state.data.carryover.tasks.map(t=>t.id);return render()}
   if(action==='carryover-clear'){state.carryoverSelection=[];return render()}
-  if(action==='confirm-carryover'){
-    const info=state.data.carryover,selected=new Set(state.carryoverSelection??info.tasks.map(t=>t.id));
-    try{const result=await api('/api/tasks/carryover',{method:'POST',body:{date:info.date,task_ids:info.tasks.filter(t=>selected.has(t.id)).map(t=>t.id)}});info.confirmed=true;state.carryoverOpen=false;await load();toast(result.moved?`已将 ${result.moved} 项待办加入今天`:'已确认，今天不再提示昨日事项')}
-    catch(e){state.carryoverSelection=null;try{await load()}catch{}throw e}return;
-  }
+  if(action==='confirm-carryover'||action==='ignore-carryover')return changeCarryover(action==='ignore-carryover');
   if(action==='quick-kind'){state.quickKind=el.dataset.kind;state.quickGoalId='';render();document.getElementById('quick-title')?.focus();return}
   if(action==='clear-quick-goal'){state.quickGoalId='';render();document.getElementById('quick-title')?.focus();return}
   if(action==='quick-priority'){state.quickQuadrant=el.dataset.q;document.querySelectorAll('.quick-priorities .priority-chip').forEach(b=>{const chosen=b.dataset.q===state.quickQuadrant;b.classList.toggle('active',chosen);b.setAttribute('aria-pressed',chosen)});return}
   if(action==='classify-task'){const q=el.dataset.q;return mutate('/api/tasks/'+el.dataset.id,{important:Number(q[0]),urgent:Number(q[1])},'PATCH','已归类')}
   if(action==='new-log')return showModal('log',{event_date:state.page==='inbox'?state.recordDay:state.date});
-  if(action==='new-day-log')return showModal('log',{event_date:el.dataset.date});
   if(action==='new-day-task')return showModal('task',{planned_date:el.dataset.date,project_id:state.recordProject,status:'已安排'});
   if(action==='record-day'){state.recordDay=el.dataset.date;render();if(matchMedia('(max-width:850px)').matches)document.querySelector('.record-detail')?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});return}
   if(action==='record-month'){const first=parseDay(state.recordMonth+'-01');first.setMonth(first.getMonth()+Number(el.dataset.offset));state.recordMonth=localDate(first).slice(0,7);state.recordDay=null;return loadMonthRecords()}
-  if(action==='export-record-month'){window.location.href='/api/logs/export?'+qs({month:state.recordMonth,project_id:state.recordProject});return}
+  if(action==='export-record-month'){
+    const start=state.recordMonth+'-01',last=localDate(new Date(parseDay(start).getFullYear(),parseDay(start).getMonth()+1,0));
+    state.modalKind='record-export';modalContent.innerHTML=`<div class="modal-inner"><h2 id="modal-title">导出工作日志</h2><p>选择起止日期，包含两端，可跨月导出。项目范围：${esc(state.recordProject?projectName(state.recordProject):'全部项目')}</p><form id="record-export-form"><div class="field"><label for="record-export-start">开始日期</label><input id="record-export-start" name="start" type="date" value="${start}" required></div><div class="field"><label for="record-export-end">结束日期</label><input id="record-export-end" name="end" type="date" value="${last}" required></div><input type="hidden" name="project_id" value="${attr(state.recordProject)}"><div class="form-actions"><button type="button" class="outline-btn" data-action="close-modal">取消</button><button type="submit" class="primary-btn">导出 Markdown</button></div></form></div>`;modal.setAttribute('aria-labelledby','modal-title');modal.showModal();return
+  }
   if(action==='new-project')return showModal('project');
   if(action==='new-model')return showModal('model');
   if(action==='goal-task'){const g=state.data.goals.find(x=>x.id===el.dataset.id);return focusQuick('task',g)}
@@ -366,7 +414,7 @@ async function handle(action,el){
   if(action==='save-home-log'){const body=document.getElementById('home-log-body').value;const project_id=document.getElementById('home-log-project').value;const result=await api('/api/logs',{method:'POST',body:{body,project_id,event_date:state.date}});state.homeLogDraft='';await load();toast('记录已保存');return result}
   if(['select-project','dossier-section','dossier-template','dossier-material','delete-project'].includes(action)&&dossierDirty())return showModal('unsaved-dossier',{nextAction:action,dataset:{...el.dataset}});
   if(action==='discard-dossier'){const destination=state.editing;closeModal();state.dossierEdit=null;if(destination.nextPage)return page(destination.nextPage);if(destination.nextAction)return handle(destination.nextAction,{dataset:destination.dataset||{}});return render()}
-  if(action==='select-project'){state.personalFiles=false;state.fileListing=null;state.fileData=null;state.dir='';clearTimeout(archivePollTimer);state.project=el.dataset.id;state.archive=null;state.archiveSection=0;state.dossierJob=null;state.dossierEdit=null;return render()}
+  if(action==='select-project'){state.fileListing=null;state.fileData=null;state.dir='';clearTimeout(archivePollTimer);state.project=el.dataset.id;state.archive=null;state.archiveSection=0;state.dossierJob=null;state.dossierEdit=null;return render()}
   if(action==='edit-project')return showModal('project-edit',state.data.projects.find(p=>p.id===state.project));
   if(action==='delete-project')return showModal('delete-project',state.data.projects.find(p=>p.id===state.project));
   if(action==='dossier-template'||action==='dossier-material')return showModal(action);
@@ -377,11 +425,11 @@ async function handle(action,el){
   if(action==='cancel-dossier-edit'){if(dossierDirty())return showModal('unsaved-dossier',{});state.dossierEdit=null;return render()}
   if(action==='save-dossier'){setButtonBusy(el,true);try{state.archive=await api('/api/dossier/section',{method:'POST',body:{project_id:state.project,index:state.dossierEdit.index,body:state.dossierEdit.body,expected_digest:state.dossierEdit.digest}});state.dossierEdit=null;await load();toast('本节已保存，原版本已保留')}finally{setButtonBusy(el,false)}return}
   if(action==='generate-week'||action==='generate-month'){toast('正在整理报告……');const r=await api('/api/reports',{method:'POST',body:{kind:action==='generate-week'?'周报':'月报',anchor:localDate(new Date())}});state.report=r.id;state.reportEditing=false;state.reportDraft=null;await load();toast('报告草稿已生成');return}
-  if(action==='open-report'){state.manualReport=null;state.report=el.dataset.id;state.reportEditing=false;state.reportDraft=null;return render()}
+  if(action==='open-report')return openReport(el.dataset.id);
   if(action==='edit-report'){state.reportEditing=true;state.reportDraft=state.data.reports.find(r=>r.id===state.report)?.body||'';render();document.getElementById('report-body')?.focus();return}
   if(action==='cancel-report-edit'){if(state.reportDraft!==state.data.reports.find(r=>r.id===state.report)?.body)return showModal('unsaved-report',{cancelEdit:true});state.reportEditing=false;state.reportDraft=null;return render()}
-  if(action==='discard-report'){const destination=state.editing;closeModal();if(state.manualReport)state.report=null;state.manualReport=null;state.reportEditing=false;state.reportDraft=null;if(destination?.nextPage)return page(destination.nextPage);if(destination?.nextAction)return handle(destination.nextAction);if(destination?.closeReport)state.report=null;return render()}
-  if(action==='close-report'){if(reportDirty())return showModal('unsaved-report',{closeReport:true});state.manualReport=null;state.report=null;state.reportEditing=false;state.reportDraft=null;return render()}
+  if(action==='discard-report'){const destination=state.editing;closeModal();state.manualReport=null;state.reportEditing=false;state.reportDraft=null;if(destination?.nextPage)return page(destination.nextPage);if(destination?.nextAction){render();return handle(destination.nextAction)}if(destination?.nextReport){state.report=null;return openReport(destination.nextReport)}return render()}
+  if(action==='close-report'){if(reportDirty())return showModal('unsaved-report',{});state.manualReport=null;state.reportEditing=false;state.reportDraft=null;return render()}
   if(action==='save-report'){const button=el;setButtonBusy(button,true);try{await api('/api/reports/'+state.report,{method:'PATCH',body:{body:document.getElementById('report-body').value}});state.reportEditing=false;state.reportDraft=null;await load();toast('报告修改已保存')}finally{setButtonBusy(button,false)}return}
   if(action==='download-report'){window.location.href='/api/report-export/'+state.report;return}
   if(action==='download-report-docx'){window.location.href='/api/report-export-docx/'+state.report;return}
@@ -398,9 +446,9 @@ async function handle(action,el){
 }
 
 document.addEventListener('click',async event=>{
-  const pageButton=event.target.closest('[data-page]');if(pageButton){if(pageButton.dataset.page==='reports'&&!reportDirty()){state.manualReport=null;state.report=null;state.reportEditing=false;state.reportDraft=null}if(pageButton.dataset.page==='projects'){state.personalFiles=false;state.projectTab='档案'}if(pageButton.dataset.projectTab)state.projectTab=pageButton.dataset.projectTab;page(pageButton.dataset.page);return}
+  const pageButton=event.target.closest('[data-page]');if(pageButton){if(pageButton.dataset.page==='reports'&&!reportDirty()){state.manualReport=null;state.report=null;state.reportEditing=false;state.reportDraft=null}if(pageButton.dataset.page==='projects'){state.projectTab='档案'}if(pageButton.dataset.projectTab)state.projectTab=pageButton.dataset.projectTab;page(pageButton.dataset.page);return}
   const actionButton=event.target.closest('[data-action]');if(!actionButton||actionButton.disabled)return;
-  const waiting=['confirm-carryover','toggle-goal','classify-task','save-home-log','save-dossier','generate-week','generate-month','save-report','activate-model','disable-model','test-model','detect-ollama','save-settings','backup','pick-folder','browse-folder'].includes(actionButton.dataset.action);
+  const waiting=['confirm-carryover','ignore-carryover','toggle-goal','classify-task','save-home-log','save-dossier','generate-week','generate-month','save-report','activate-model','disable-model','test-model','detect-ollama','save-settings','backup','pick-folder','browse-folder'].includes(actionButton.dataset.action);
   if(waiting)setButtonBusy(actionButton,true);
   try{await handle(actionButton.dataset.action,actionButton)}catch(e){if(actionButton.dataset.action==='toggle-record-task')actionButton.checked=!actionButton.checked;toast(e.message||'操作失败',true)}finally{if(waiting)setButtonBusy(actionButton,false)}
 });
@@ -424,7 +472,7 @@ document.addEventListener('change',async event=>{
 });
 document.addEventListener('input',event=>{if(event.target.id==='quick-title')state.quickDraft=event.target.value;if(event.target.id==='home-log-body')state.homeLogDraft=event.target.value;if(event.target.id==='report-body')state.reportDraft=event.target.value;if(event.target.id==='dossier-body'&&state.dossierEdit)state.dossierEdit.body=event.target.value});
 window.addEventListener('beforeunload',event=>{if(dossierDirty()||reportDirty()){event.preventDefault();event.returnValue=''}});
-document.addEventListener('submit',async event=>{if(event.target.classList.contains('daily-task-edit')){event.preventDefault();const form=event.target,submit=form.querySelector('[type=submit]');setButtonBusy(submit,true);try{await mutate('/api/tasks/'+form.dataset.id,{title:form.elements.title.value,details:form.elements.details.value},'PATCH','事项已更新')}catch(e){toast(e.message||'保存失败',true);setButtonBusy(submit,false)}return}if(event.target.id==='quick-form'){event.preventDefault();const submit=event.target.querySelector('[type=submit]');setButtonBusy(submit,true);try{await saveQuick(event.target)}catch(e){toast(e.message||'保存失败',true)}finally{setButtonBusy(submit,false)}return}if(event.target.id!=='modal-form')return;event.preventDefault();const submit=event.target.querySelector('[type=submit]');setButtonBusy(submit,true);try{await submitModal(event.target)}catch(e){toast(e.message||'保存失败',true)}finally{setButtonBusy(submit,false)}});
+document.addEventListener('submit',async event=>{if(event.target.classList.contains('daily-task-edit')){event.preventDefault();const form=event.target,submit=form.querySelector('[type=submit]');setButtonBusy(submit,true);try{await mutate('/api/tasks/'+form.dataset.id,{title:form.elements.title.value,details:form.elements.details.value},'PATCH','事项已更新')}catch(e){toast(e.message||'保存失败',true);setButtonBusy(submit,false)}return}if(event.target.id==='quick-form'){event.preventDefault();const submit=event.target.querySelector('[type=submit]');setButtonBusy(submit,true);try{await saveQuick(event.target)}catch(e){toast(e.message||'保存失败',true)}finally{setButtonBusy(submit,false)}return}if(event.target.id!=='modal-form')return;event.preventDefault();const submit=event.target.querySelector('[type=submit]');if(submit.disabled)return;setButtonBusy(submit,true);try{await submitModal(event.target)}catch(e){toast(e.message||'保存失败',true)}finally{setButtonBusy(submit,false)}});
 
 
 document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();focusQuick('task')}});

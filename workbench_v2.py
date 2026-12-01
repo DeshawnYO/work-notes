@@ -3,46 +3,8 @@ import core
 import richtext
 
 
-def scratch(data,nid=None):
-    body=richtext.clean(data.get('body_html',''))
-    if not richtext.plain(body): raise ValueError('请输入记录内容或粘贴图片')
-    stamp=core.now()
-    with core.db() as con:
-        con.execute('BEGIN IMMEDIATE')
-        if nid:
-            old=con.execute('SELECT body_html FROM scratch_notes WHERE id=?',(nid,)).fetchone()
-            if not old: raise FileNotFoundError('记录不存在')
-            if 'expected_body' in data and old['body_html']!=data['expected_body']:
-                raise ValueError('记录已在其他页面修改，当前输入保留；请复制内容后重新读取')
-            con.execute('UPDATE scratch_notes SET body_html=?,updated_at=? WHERE id=?',(body,stamp,nid))
-        else:
-            nid=core.uid(); con.execute('INSERT INTO scratch_notes(id,body_html,created_at,updated_at) VALUES(?,?,?,?)',(nid,body,stamp,stamp))
-    return core.one('SELECT * FROM scratch_notes WHERE id=?',(nid,))
-
-
-def convert(nid,data):
-    with core.LOCK:
-        note=core.one('SELECT * FROM scratch_notes WHERE id=?',(nid,))
-        if not note: raise FileNotFoundError('记录不存在')
-        if note['task_id'] and core.one('SELECT id FROM tasks WHERE id=?',(note['task_id'],)): return core.one('SELECT * FROM tasks WHERE id=?',(note['task_id'],))
-        with core.db() as con:
-            stamp=core.now(); tid=core.uid(); day=core.validate_day(data.get('planned_date') or core.today(),True)
-            title=richtext.plain(note['body_html']).replace('\n',' ').strip()[:140] or '随手记录'
-            con.execute('''INSERT INTO tasks(id,title,details,details_html,planned_date,status,created_at,updated_at)
-                           VALUES(?,?,?,?,?,'已安排',?,?)''',(tid,title,richtext.plain(note['body_html']),note['body_html'],day,stamp,stamp))
-            con.execute('UPDATE scratch_notes SET task_id=?,updated_at=? WHERE id=?',(tid,stamp,nid))
-            return dict(con.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone())
-
-
-def delete_scratch(nid):
-    with core.db() as con:
-        if not con.execute('SELECT id FROM scratch_notes WHERE id=?',(nid,)).fetchone(): raise FileNotFoundError('记录不存在')
-        con.execute('DELETE FROM scratch_notes WHERE id=?',(nid,))
-    return {'deleted':True}
-
-
-def subtask(data,sid=None):
-    with core.db() as con:
+def subtask(data,sid=None,*,connection=None):
+    with core.db(connection) as con:
         old=dict(con.execute('SELECT * FROM subtasks WHERE id=?',(sid,)).fetchone() or {}) if sid else {}
         if sid and not old: raise FileNotFoundError('子事项不存在')
         tid=old.get('task_id') or data.get('task_id')
@@ -58,7 +20,7 @@ def subtask(data,sid=None):
         if sid: con.execute('UPDATE subtasks SET title=?,details_html=?,completed=?,updated_at=? WHERE id=?',(title,body,complete,stamp,sid))
         else:
             sid=core.uid(); con.execute('INSERT INTO subtasks VALUES(?,?,?,?,?,?,?)',(sid,tid,title,body,complete,stamp,stamp))
-    return core.one('SELECT * FROM subtasks WHERE id=?',(sid,))
+    return core.one('SELECT * FROM subtasks WHERE id=?',(sid,),connection=connection)
 
 
 def delete_subtask(sid):

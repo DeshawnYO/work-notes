@@ -14,7 +14,7 @@ base_commit=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=Tr
 info={'application':'工作笔记','version':app_version.VERSION,'revision':app_version.REVISION,'schema_version':app_version.SCHEMA_VERSION,'source_commit':None,'source_base_commit':base_commit,'source_working_tree_changes':True,'published_remote':False,'channel':app_version.VERSION+' 本地验证版','created_at':datetime.now().isoformat(timespec='seconds'),
       'package':package.name,'size_bytes':package.stat().st_size,'sha256':digest,
       'platform':'Windows 10 1607+ / Windows 11 x64','private_data_included':False,
-      'application_code_signed':False,'offline_webview_installer_bundled':True,
+      'application_code_signed':False,'offline_webview_installer_bundled':False,
       'clean_pc_without_webview_tested':False,'harmonyos_installer_ready':False}
 (folder/'发布信息.json').write_text(json.dumps(info,ensure_ascii=False,indent=2),encoding='utf-8')
 print(json.dumps(info,ensure_ascii=False))

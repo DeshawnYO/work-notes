@@ -1,4 +1,4 @@
-/* V2.1 页面层样式：今日工作、工作记录、项目管理、工作报告、设置与 Markdown 阅读排版。 */
+/* V2.1 页面层样式：今日工作、工作日志、项目管理、工作报告、设置与 Markdown 阅读排版。 */
 /* ---- 今日工作 ---- */
 .home-layout{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:40px;align-items:start}
 .home-main>*+*{margin-top:18px}
@@ -99,7 +99,7 @@
 .scratch-note-body img{max-width:100%;height:auto}
 .scratch-note>small{display:block;font-size:10.5px;color:var(--ink4);margin-top:5px;font-variant-numeric:tabular-nums}
 .scratch-note .row{gap:8px;margin-top:6px}
-/* ---- 工作记录 ---- */
+/* ---- 工作日志 ---- */
 .journal-layout{display:grid;grid-template-columns:392px minmax(0,1fr);gap:44px;align-items:start}
 .record-month-panel{min-width:0}
 .record-month-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -171,7 +171,6 @@
 .report-card:first-child{border-top:1px solid var(--line-soft)}
 .report-card strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .report-card .hint{font-size:11.5px;margin-top:3px}
-.report-sheet{max-width:1050px}
 .report-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line)}
 .report-heading .section-title{font-size:20px;font-weight:650}
 .report-period{font-size:12.5px;color:var(--ink3);margin-top:4px;font-variant-numeric:tabular-nums}

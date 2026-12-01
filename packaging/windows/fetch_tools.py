@@ -16,7 +16,6 @@ def download(url,name):
     return path
 
 download('https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe','innosetup-6.7.3.exe')
-download('https://go.microsoft.com/fwlink/?linkid=2124701','MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
 language=download('https://raw.githubusercontent.com/kira-96/Inno-Setup-Chinese-Simplified-Translation/main/ChineseSimplified.isl','ChineseSimplified.isl')
 (ROOT/'packaging/windows/ChineseSimplified.isl').write_bytes(language.read_bytes())
 with urllib.request.urlopen('https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/index.json',timeout=60) as response:

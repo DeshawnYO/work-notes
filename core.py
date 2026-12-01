@@ -65,7 +65,10 @@ def uid() -> str:
 
 
 @contextmanager
-def db():
+def db(connection=None):
+    if connection is not None:
+        yield connection
+        return
     con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys=ON")
@@ -181,20 +184,15 @@ def init_db():
                 con.execute("UPDATE projects SET root=? WHERE id=?", (str(target), project_id))
         import v2_data
         v2_data.migrate(con, now())
-        personal_root = (DATA / '个人记录' / '未关联项目').resolve()
-        for row in con.execute("SELECT id,personal_rel FROM major_records WHERE file_project_id IS NULL AND personal_rel!=''"):
-            target = (personal_root / row['personal_rel']).resolve()
-            if personal_root in target.parents and target.is_file():
-                con.execute('UPDATE major_records SET file_path=? WHERE id=?',(str(target),row['id']))
 
 
-def rows(sql: str, args=()):
-    with db() as con:
+def rows(sql: str, args=(), *, connection=None):
+    with db(connection) as con:
         return [dict(r) for r in con.execute(sql, args).fetchall()]
 
 
-def one(sql: str, args=()):
-    with db() as con:
+def one(sql: str, args=(), *, connection=None):
+    with db(connection) as con:
         row = con.execute(sql, args).fetchone()
         return dict(row) if row else None
 
@@ -209,8 +207,8 @@ def put_setting(key: str, value: str):
         con.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
-def record_event(subject_type: str, subject_id: str, event_type: str, payload: dict):
-    with db() as con:
+def record_event(subject_type: str, subject_id: str, event_type: str, payload: dict, *, connection=None):
+    with db(connection) as con:
         con.execute("INSERT INTO events VALUES(?,?,?,?,?,?)", (uid(), subject_type, subject_id, event_type, json.dumps(payload, ensure_ascii=False), now()))
 
 
@@ -310,7 +308,7 @@ def delete_project(pid: str):
     return {'deleted':True,'project_id':pid}
 
 
-def create_goal(data: dict):
+def create_goal(data: dict, *, connection=None):
     title = str(data.get("title") or "").strip()
     if not title:
         raise ValueError("请输入目标")
@@ -321,12 +319,12 @@ def create_goal(data: dict):
     if period_kind == "月" and not anchor.endswith("-01"):
         raise ValueError("月目标日期应为当月第一天")
     pid = data.get("project_id") or None
-    if pid and not one("SELECT id FROM projects WHERE id=?", (pid,)):
+    if pid and not one("SELECT id FROM projects WHERE id=?", (pid,), connection=connection):
         raise ValueError("项目不存在")
     gid = uid()
-    with db() as con:
+    with db(connection) as con:
         con.execute("INSERT INTO goals(id,title,project_id,week_start,status,created_at,period_kind) VALUES(?,?,?,?,?,?,?)", (gid, title, pid, anchor, "进行中", now(), period_kind))
-    return one("SELECT * FROM goals WHERE id=?", (gid,))
+    return one("SELECT * FROM goals WHERE id=?", (gid,), connection=connection)
 
 
 def update_goal(gid: str, data: dict):
@@ -357,7 +355,7 @@ TASK_FIELDS = ("title", "details", "details_html", "project_id", "goal_id", "imp
 STATUSES = ("待安排", "已安排", "进行中", "等待反馈", "受阻", "已完成", "已取消")
 
 
-def normalize_task(data: dict, current=None):
+def normalize_task(data: dict, current=None, *, connection=None):
     values = {k: data[k] for k in TASK_FIELDS if k in data}
     if 'details_html' in values:
         import richtext
@@ -386,29 +384,29 @@ def normalize_task(data: dict, current=None):
     pid = values.get("project_id", (current or {}).get("project_id"))
     gid = values.get("goal_id", (current or {}).get("goal_id"))
     if gid:
-        goal = one("SELECT * FROM goals WHERE id=?", (gid,))
+        goal = one("SELECT * FROM goals WHERE id=?", (gid,), connection=connection)
         if not goal:
             raise ValueError("目标不存在")
         if goal["project_id"] and pid and goal["project_id"] != pid:
             raise ValueError("目标和事项属于不同项目")
         if goal["project_id"] and not pid:
             values["project_id"] = goal["project_id"]
-    if pid and not one("SELECT id FROM projects WHERE id=?", (pid,)):
+    if pid and not one("SELECT id FROM projects WHERE id=?", (pid,), connection=connection):
         raise ValueError("项目不存在")
     return values
 
 
-def create_task(data: dict):
-    values = normalize_task(data)
+def create_task(data: dict, *, connection=None):
+    values = normalize_task(data, connection=connection)
     if "title" not in values:
         raise ValueError("请输入事项名称")
     tid = uid()
     stamp = now()
-    with db() as con:
+    with db(connection) as con:
         con.execute("INSERT INTO tasks(id,title,details,project_id,goal_id,important,urgent,status,planned_date,due_date,followup_date,is_interrupt,created_at,updated_at,completed_at,details_html) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (tid, values["title"], values.get("details") or "", values.get("project_id"), values.get("goal_id"), values.get("important"), values.get("urgent"), values.get("status") or ("已安排" if values.get("planned_date") else "待安排"), values.get("planned_date"), values.get("due_date"), values.get("followup_date"), values.get("is_interrupt", 0), stamp, stamp, stamp if values.get("status") == "已完成" else None, values.get('details_html','')))
-    record_event("task", tid, "创建", values)
-    return one("SELECT * FROM tasks WHERE id=?", (tid,))
+        record_event("task", tid, "创建", values, connection=con)
+    return one("SELECT * FROM tasks WHERE id=?", (tid,), connection=connection)
 
 
 def update_task(tid: str, data: dict):
@@ -431,46 +429,99 @@ def update_task(tid: str, data: dict):
     return one("SELECT * FROM tasks WHERE id=?", (tid,))
 
 
-def carryover_state():
-    target = today()
-    previous = (date.fromisoformat(target) - timedelta(days=1)).isoformat()
-    confirmed = bool(setting("carryover_confirm_" + target))
-    pending = [] if confirmed else rows(
-        "SELECT * FROM tasks WHERE status NOT IN ('已完成','已取消') AND "
-        "(planned_date=? OR (planned_date IS NULL AND due_date=?)) ORDER BY created_at,id",
-        (previous, previous))
-    return {"date": target, "previous_date": previous, "confirmed": confirmed, "tasks": pending}
+TASK_REMINDER_DEFAULTS = {'weekdays': [0, 1, 2, 3, 4], 'start': '09:00', 'end': '18:00', 'enabled': False}
+TASK_SOURCE_DATE = "COALESCE(NULLIF(t.planned_date,''),NULLIF(t.due_date,''),substr(t.created_at,1,10))"
+
+
+def carryover_state(target=None, *, connection=None):
+    target = target or today()
+    tasks = rows(f"""SELECT t.id,t.title,t.status,t.project_id,t.planned_date,t.important,t.urgent,
+        {TASK_SOURCE_DATE} AS source_date FROM tasks t
+        LEFT JOIN task_carryover_ignored i ON i.task_id=t.id AND i.source_date={TASK_SOURCE_DATE}
+        WHERE t.status NOT IN ('已完成','已取消') AND {TASK_SOURCE_DATE}<? AND i.task_id IS NULL
+        ORDER BY source_date, t.created_at, t.id""", (target,), connection=connection)
+    return {"date": target, "tasks": tasks}
 
 
 def confirm_carryover(data: dict):
     target = validate_day(data.get("date"))
     if target != today():
-        raise ValueError("日期已变化，请回到今天后重新确认昨日事项")
+        raise ValueError("日期已变化，请回到今天重新查看待办")
     ids = data.get("task_ids")
-    if not isinstance(ids, list) or any(not isinstance(tid, str) for tid in ids):
-        raise ValueError("请选择需要加入今天的事项")
+    action = data.get("action", "move")
+    if not isinstance(ids, list) or not ids or any(not isinstance(tid, str) for tid in ids) or action not in ('move', 'ignore'):
+        raise ValueError("请先选择待办事项")
     ids = list(dict.fromkeys(ids))
-    previous = (date.fromisoformat(target) - timedelta(days=1)).isoformat()
     stamp = now()
-    key = "carryover_confirm_" + target
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
-        if con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone():
-            return {"confirmed": True, "moved": 0, "already_confirmed": True}
-        candidates = {row["id"]: dict(row) for row in con.execute(
-            "SELECT * FROM tasks WHERE status NOT IN ('已完成','已取消') AND "
-            "(planned_date=? OR (planned_date IS NULL AND due_date=?))", (previous, previous))}
+        candidates = {row["id"]: row for row in carryover_state(target, connection=con)["tasks"]}
         if any(tid not in candidates for tid in ids):
-            raise ValueError("昨日事项已发生变化，请重新查看清单后确认")
+            raise ValueError("待办事项已发生变化，请重新查看清单后确认")
         for tid in ids:
             task = candidates[tid]
-            con.execute("INSERT INTO task_carryovers VALUES(?,?,?,?)", (tid, previous, target, stamp))
+            previous = task["source_date"]
+            if action == 'ignore':
+                con.execute("""INSERT INTO task_carryover_ignored VALUES(?,?,?)
+                    ON CONFLICT(task_id) DO UPDATE SET source_date=excluded.source_date,ignored_at=excluded.ignored_at""",
+                            (tid, previous, stamp))
+                continue
+            con.execute("INSERT OR IGNORE INTO task_carryovers VALUES(?,?,?,?)", (tid, previous, target, stamp))
             con.execute("UPDATE tasks SET planned_date=?,updated_at=? WHERE id=?", (target, stamp, tid))
             con.execute("INSERT INTO events VALUES(?,?,?,?,?,?)",
                         (uid(), "task", tid, "顺延", json.dumps({"from_date": previous, "to_date": target,
                          "original_planned_date": task["planned_date"]}, ensure_ascii=False), stamp))
-        con.execute("INSERT INTO settings VALUES(?,?)", (key, json.dumps({"task_ids": ids, "confirmed_at": stamp})))
-    return {"confirmed": True, "moved": len(ids), "date": target}
+    return {"moved": len(ids) if action == 'move' else 0, "ignored": len(ids) if action == 'ignore' else 0,
+            "date": target}
+
+
+def task_reminder_settings(data=None):
+    def checked(value):
+        if not isinstance(value, dict) or set(value) != set(TASK_REMINDER_DEFAULTS):
+            raise ValueError("请完整配置工作日、工作时间和提醒")
+        days, start, end, enabled = (value[key] for key in ('weekdays', 'start', 'end', 'enabled'))
+        if not isinstance(days, list) or not days or any(type(day) is not int or day not in range(7) for day in days):
+            raise ValueError("请至少选择一个工作日")
+        if any(not isinstance(t, str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', t) for t in (start, end)) or start >= end:
+            raise ValueError("请选择同一天的工作时间，下班时间必须晚于上班时间")
+        if type(enabled) is not bool:
+            raise ValueError("待办提醒开关无效")
+        return {'weekdays': sorted(set(days)), 'start': start, 'end': end, 'enabled': enabled}
+
+    if data is not None:
+        value = checked(data)
+        put_setting('task_reminder_schedule', json.dumps(value))
+        return value
+    try:
+        saved = setting('task_reminder_schedule')
+        return checked(json.loads(saved)) if saved else TASK_REMINDER_DEFAULTS.copy()
+    except ValueError:
+        return TASK_REMINDER_DEFAULTS.copy()
+
+
+def task_reminder_state(current=None):
+    current = current or datetime.now()
+    target = current.date().isoformat()
+    schedule = task_reminder_settings()
+    closing = None
+    if (schedule['enabled'] and current.weekday() in schedule['weekdays']
+            and setting('task_reminder_ack_date') != target):
+        start = datetime.fromisoformat(target + 'T' + schedule['start'])
+        end = datetime.fromisoformat(target + 'T' + schedule['end'])
+        if max(start, end - timedelta(minutes=30)) <= current < end:
+            task_count = one(f"""SELECT count(*) AS n FROM tasks t
+                WHERE {TASK_SOURCE_DATE}=? AND t.status NOT IN ('已完成','已取消')""", (target,))['n']
+            if task_count:
+                closing = {'date': target, 'remaining': task_count, 'end': schedule['end']}
+    return {'carryover': carryover_state(target), 'closing': closing}
+
+
+def acknowledge_task_reminder(data):
+    target = validate_day(data.get('date'))
+    if target != today():
+        raise ValueError("日期已变化，请重新查看提醒")
+    put_setting('task_reminder_ack_date', target)
+    return {'date': target}
 
 
 def delete_task(tid: str):
@@ -483,23 +534,23 @@ def delete_task(tid: str):
     return {"deleted": True, "id": tid}
 
 
-def create_log(data: dict):
+def create_log(data: dict, *, connection=None):
     body = str(data.get("body") or "").strip()
     if not body:
         raise ValueError("请输入记录内容")
     pid = data.get("project_id") or None
-    if pid and not one("SELECT id FROM projects WHERE id=?", (pid,)):
+    if pid and not one("SELECT id FROM projects WHERE id=?", (pid,), connection=connection):
         raise ValueError("项目不存在")
     lid = uid()
-    with db() as con:
+    with db(connection) as con:
         con.execute("INSERT INTO logs VALUES(?,?,?,?,?,?)", (lid, body, pid, str(data.get("kind") or "随手记录"), validate_day(data.get("event_date") or today(), True), now()))
-    return one("SELECT * FROM logs WHERE id=?", (lid,))
+    return one("SELECT * FROM logs WHERE id=?", (lid,), connection=connection)
 
 
 def update_log(lid: str, data: dict):
     old = one("SELECT * FROM logs WHERE id=?", (lid,))
     if not old:
-        raise FileNotFoundError("工作记录不存在")
+        raise FileNotFoundError("工作日志不存在")
     values = {k: data[k] for k in ("body", "project_id", "kind", "event_date") if k in data}
     if "body" in values:
         values["body"] = str(values["body"]).strip()
@@ -530,6 +581,10 @@ def month_bounds(month: str) -> tuple[str, str]:
 
 def month_logs(month: str, project_id: str = "") -> list[dict]:
     start, end = month_bounds(month)
+    return range_logs(start, end, project_id)
+
+
+def range_logs(start: str, end: str, project_id: str = "") -> list[dict]:
     if project_id and not one("SELECT id FROM projects WHERE id=?", (project_id,)):
         raise ValueError("项目不存在")
     sql = "SELECT * FROM logs WHERE event_date>=? AND event_date<?"
@@ -542,6 +597,10 @@ def month_logs(month: str, project_id: str = "") -> list[dict]:
 
 def month_task_activity(month: str, project_id: str = "") -> list[dict]:
     start, end = month_bounds(month)
+    return range_task_activity(start, end, project_id)
+
+
+def range_task_activity(start: str, end: str, project_id: str = "") -> list[dict]:
     if project_id and not one("SELECT id FROM projects WHERE id=?", (project_id,)):
         raise ValueError("项目不存在")
     sql = ("SELECT * FROM tasks WHERE status!='已取消' AND "
@@ -569,12 +628,24 @@ def month_task_activity(month: str, project_id: str = "") -> list[dict]:
 
 
 def month_logs_markdown(month: str, project_id: str = "") -> str:
-    logs = month_logs(month, project_id)
-    tasks = month_task_activity(month, project_id)
+    start, stop = month_bounds(month)
+    return range_logs_markdown(start, (date.fromisoformat(stop)-timedelta(days=1)).isoformat(), project_id)
+
+
+def range_logs_markdown(start: str, end: str, project_id: str = "") -> str:
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except (TypeError, ValueError):
+        raise ValueError('请选择有效的起止日期')
+    if last < first:raise ValueError('结束日期不能早于开始日期')
+    stop = (last+timedelta(days=1)).isoformat()
+    start, end = first.isoformat(), last.isoformat()
+    logs = range_logs(start, stop, project_id)
+    tasks = range_task_activity(start, stop, project_id)
     projects = {project["id"]: project["name"] for project in rows("SELECT id,name FROM projects")}
     days = sorted({entry["event_date"] for entry in logs + tasks})
-    heading = f"# {month[:4]} 年 {month[5:]} 月工作记录"
-    lines = [heading, "", f"有内容的日期：{len(days)} 天 · 工作记录：{len(logs)} 条 · 事项动态：{len(tasks)} 项",
+    heading = f"# 工作日志 · {start} 至 {end}"
+    lines = [heading, "", f"有内容的日期：{len(days)} 天 · 工作日志：{len(logs)} 条 · 事项动态：{len(tasks)} 项",
              f"项目范围：{projects.get(project_id, '全部项目') if project_id else '全部项目'}", ""]
     for day in days:
         weekday = "一二三四五六日"[date.fromisoformat(day).weekday()]
@@ -594,7 +665,7 @@ def month_logs_markdown(month: str, project_id: str = "") -> str:
                     lines.extend(f"  > {line}" for line in task["details"].splitlines())
                 lines.append("")
     if not days:
-        lines += ["本月暂无工作记录。", ""]
+        lines += ["所选日期范围暂无工作日志。", ""]
     return "\n".join(lines)
 
 
@@ -887,8 +958,19 @@ def rename_file(pid: str, old_rel: str, new_rel: str):
 
 def delete_file(pid: str, rel: str):
     _, path = safe_path(pid, rel)
-    if os.name != "nt":
-        raise RuntimeError("可恢复删除仅支持 Windows")
+    if sys.platform == 'darwin':
+        from macos_services import trash_file
+        trash_file(path)
+    elif os.name == 'nt':
+        _windows_trash_file(path)
+    else:
+        raise ValueError('当前系统不支持可恢复删除')
+    record_event("file", pid, "移入回收站", {"path": rel})
+    scan_project(pid)
+    return {"deleted": rel, "recoverable": True}
+
+
+def _windows_trash_file(path):
     class FileOp(ctypes.Structure):
         _fields_ = [("hwnd", ctypes.c_void_p), ("wFunc", ctypes.c_uint),
                     ("pFrom", ctypes.c_wchar_p), ("pTo", ctypes.c_wchar_p),
@@ -900,16 +982,17 @@ def delete_file(pid: str, rel: str):
     result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(operation))
     if result or operation.fAnyOperationsAborted:
         raise RuntimeError("未能移入系统回收站，原文件保持不变")
-    record_event("file", pid, "移入回收站", {"path": rel})
-    scan_project(pid)
-    return {"deleted": rel, "recoverable": True}
 
 
 def open_native(pid: str, rel: str):
     _, path = safe_path(pid, rel)
-    if os.name != "nt":
-        raise RuntimeError("当前只支持 Windows 原生打开")
-    os.startfile(str(path))
+    if sys.platform == 'darwin':
+        from macos_services import open_file
+        open_file(path)
+    elif os.name == 'nt':
+        os.startfile(str(path))
+    else:
+        raise ValueError('当前系统不支持原生打开')
     return {"opened": rel}
 
 
@@ -1006,11 +1089,11 @@ def model_summary(prompt: str, project=None):
 def archive_markdown(project: dict, data: dict, summary: str, note: str):
     lines = [f"# {project['name']}｜项目档案", "", f"> 更新于 {now()}。{note}。", "",
              "## 背景与目标", "", f"背景：{data['background'] or '待补充。'}", "", f"目标：{data['objective'] or '待补充。'}", "",
-             "## 本期工作记录", ""]
+             "## 本期工作日志", ""]
     if data["logs"]:
-        lines += [f"- {l['event_date']}｜{l['kind']}｜{l['body']} （工作记录 {l['id'][:8]}）" for l in data["logs"]]
+        lines += [f"- {l['event_date']}｜{l['kind']}｜{l['body']} （工作日志 {l['id'][:8]}）" for l in data["logs"]]
     else:
-        lines.append("暂无已关联项目的工作记录。")
+        lines.append("暂无已关联项目的工作日志。")
     lines += ["", "## 事项与后续行动", ""]
     if data["tasks"]:
         lines += [f"- [{t['status']}] {t['title']}" + (f"，计划 {t['planned_date']}" if t["planned_date"] else "") for t in data["tasks"]]
@@ -1242,6 +1325,9 @@ class Blob(ctypes.Structure):
 def protect_key(secret: str) -> str:
     if not secret:
         return ""
+    if sys.platform == 'darwin':
+        from macos_services import save_key
+        return save_key(secret)
     if os.name != "nt":
         raise RuntimeError("当前环境无法安全保存云端密钥")
     raw = secret.encode("utf-8")
@@ -1259,6 +1345,11 @@ def protect_key(secret: str) -> str:
 def unprotect_key(blob: str) -> str:
     if not blob:
         return ""
+    if sys.platform == 'darwin':
+        from macos_services import load_key
+        return load_key(blob)
+    if os.name != 'nt' or blob.startswith('keychain:'):
+        raise ValueError('此 API Key 需要在当前系统重新配置')
     raw = base64.b64decode(blob)
     inp_buffer = ctypes.create_string_buffer(raw)
     inp = Blob(len(raw), ctypes.cast(inp_buffer, ctypes.POINTER(ctypes.c_ubyte)))
@@ -1375,4 +1466,4 @@ def backup_data():
     target = backups / f"workbench-{datetime.now():%Y%m%d-%H%M%S}.sqlite3"
     with LOCK, sqlite3.connect(DB_PATH) as source, sqlite3.connect(target) as dest:
         source.backup(dest)
-    return {"path": str(target), "note": "仅备份工作台数据库；项目原文件请另行备份"}
+    return {"path": str(target), "note": "仅备份工作台数据库。随手记录目录、外部笔记、项目文件和历史录音需另行备份。"}

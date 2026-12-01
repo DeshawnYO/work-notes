@@ -7,6 +7,9 @@
 #ifndef ProductVersion
   #error ProductVersion must be provided by the versioned build script
 #endif
+#ifndef BrandIconName
+  #error BrandIconName must be provided by the versioned build script
+#endif
 [Setup]
 AppId={{A94A4BF6-9308-450E-BBDC-19DDDE7D0D19}
 AppName=工作笔记
@@ -41,14 +44,19 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; Flags: checkedonce
 
 [Files]
 Source: "{#AppSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#WebViewInstaller}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2
+
+[InstallDelete]
+Type: files; Name: "{app}\backend\major_records.py"
+Type: files; Name: "{app}\backend\meeting_audio.py"
+Type: files; Name: "{app}\backend\meeting_asr_runner.py"
+Type: files; Name: "{app}\backend\static\meeting.js"
+Type: files; Name: "{app}\backend\static\recorder-worklet.js"
 
 [Icons]
-Name: "{userdesktop}\工作笔记"; Filename: "{app}\工作笔记.exe"; Tasks: desktopicon
-Name: "{userprograms}\工作笔记"; Filename: "{app}\工作笔记.exe"
+Name: "{userdesktop}\工作笔记"; Filename: "{app}\工作笔记.exe"; IconFilename: "{app}\{#BrandIconName}"; Tasks: desktopicon
+Name: "{userprograms}\工作笔记"; Filename: "{app}\工作笔记.exe"; IconFilename: "{app}\{#BrandIconName}"
 
 [Run]
-Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Parameters: "/silent /install"; Flags: waituntilterminated; Check: NeedsWebView2; StatusMsg: "正在安装随包提供的离线窗口运行环境…"
 Filename: "{app}\工作笔记.exe"; Description: "打开工作笔记并选择数据存储位置"; Flags: nowait postinstall skipifsilent
 
 [Code]
@@ -60,8 +68,26 @@ begin
     Result := not (RegQueryStringValue(HKLM32, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0'));
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var ErrorCode: Integer;
 begin
-  if (CurStep = ssDone) and NeedsWebView2 then
-    MsgBox('离线窗口运行环境尚未成功安装。请检查系统安装权限，再次运行安装包。工作数据不会被清空。', mbError, MB_OK);
+  Result := '';
+  if NeedsWebView2 then
+  begin
+    Result := '此电脑缺少 WebView2 Runtime。请先从 Microsoft 安装 Evergreen WebView2 Runtime，再运行本安装包。';
+    if not WizardSilent and (SuppressibleMsgBox(Result + #13#10 + '现在打开 Microsoft 下载页面？',
+      mbConfirmation, MB_YESNO, IDNO) = IDYES) then
+      ShellExec('open', 'https://developer.microsoft.com/microsoft-edge/webview2/#download-section',
+        '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Entry: String;
+begin
+  if (CurUninstallStep = usUninstall) and
+    RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'WorkNotes', Entry) and
+    (CompareText(Entry, '"' + ExpandConstant('{app}\工作笔记.exe') + '" --startup') = 0) then
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'WorkNotes');
 end;

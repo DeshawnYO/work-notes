@@ -62,55 +62,51 @@ def report_facts(kind,start,end):
     tasks=core.rows('''SELECT x.*,p.name AS project_name,p.local_only FROM tasks x LEFT JOIN projects p ON p.id=x.project_id
         WHERE ((x.planned_date>=? AND x.planned_date<?) OR
         (substr(x.completed_at,1,10)>=? AND substr(x.completed_at,1,10)<?) OR
-        (substr(x.created_at,1,10)>=? AND substr(x.created_at,1,10)<?) OR
-        (substr(x.updated_at,1,10)>=? AND substr(x.updated_at,1,10)<?) OR x.id IN
-        (SELECT subject_id FROM events WHERE subject_type='task' AND substr(created_at,1,10)>=? AND substr(created_at,1,10)<?) OR x.id IN
-        (SELECT task_id FROM task_carryovers WHERE to_date>=? AND to_date<?)) ORDER BY x.created_at''',(start,stop)*6)
+        (x.planned_date IS NULL AND substr(x.created_at,1,10)>=? AND substr(x.created_at,1,10)<?) OR x.id IN
+        (SELECT subject_id FROM events WHERE subject_type='task' AND substr(created_at,1,10)>=?
+         AND event_type IN ('更新','顺延'))) ORDER BY x.created_at''',(start,stop)*3+(stop,))
     items=query('project_items',"x.status!='已取消' AND substr(x.updated_at,1,10)>=? AND substr(x.updated_at,1,10)<? ORDER BY x.updated_at")
-    majors=query('major_records',"(substr(CASE WHEN x.starts_at='' THEN x.created_at ELSE x.starts_at END,1,10)>=? AND substr(CASE WHEN x.starts_at='' THEN x.created_at ELSE x.starts_at END,1,10)<?) ORDER BY x.starts_at")
-    # Notes already promoted from a log or converted to a task are counted once.
-    notes=core.rows("SELECT * FROM scratch_notes WHERE task_id IS NULL AND source_log_id IS NULL AND ((substr(created_at,1,10)>=? AND substr(created_at,1,10)<?) OR (substr(updated_at,1,10)>=? AND substr(updated_at,1,10)<?)) ORDER BY created_at",(start,stop)*2)
-    goals=core.rows("SELECT x.id,x.title,x.status,x.week_start,x.period_kind,x.project_id,p.name AS project_name,p.local_only FROM goals x LEFT JOIN projects p ON p.id=x.project_id WHERE x.status!='已取消' AND x.week_start<?",(stop,))
-    goals=[g for g in goals if ((date.fromisoformat(g['week_start'])+timedelta(days=7)).isoformat() if g['period_kind']=='周' else (date.fromisoformat(g['week_start']).replace(day=28)+timedelta(days=4)).replace(day=1).isoformat())>start]
-    for g in goals:g['role']='目标上下文，不能直接作为已交付成果'
-    projects=core.rows('SELECT id,name,background,objective,local_only,root FROM projects WHERE deleted_at IS NULL ORDER BY created_at,id')
-    known={p['id'] for p in projects}
-    for entry in logs+tasks+items+majors+goals:
-        if entry['project_id'] and entry['project_id'] not in known:
-            p=core.one('SELECT id,name,background,objective,local_only,root FROM projects WHERE id=?',(entry['project_id'],))
-            if p:projects.append(p);known.add(p['id'])
-    contexts=[]
-    for p in projects:
-        # Report preview and initial model input must not read project dossiers.
-        contexts.append({'id':p['id'],'name':p['name'],'local_only':p['local_only'],
-                         'role':'仅用于事项归属；项目档案在模型明确请求澄清时按关键词查询'})
+    # Only dated work: never load notes, goals, meetings, dossiers or project backgrounds.
+    majors=[];notes=[];goals=[]
+    later={};child_map={}
+    for event in core.rows("SELECT subject_id,event_type,payload FROM events WHERE subject_type='task' AND created_at>=? ORDER BY created_at DESC,rowid DESC",(stop,)):
+        later.setdefault(event['subject_id'],[]).append(event)
+    for child in core.rows('SELECT task_id,id,title,completed,details_html,created_at,updated_at FROM subtasks WHERE created_at<? ORDER BY created_at',(stop,)):
+        child_map.setdefault(child.pop('task_id'),[]).append(child)
     children=[]
     for t in tasks:
         # Undo later edits in reverse order so an older report does not claim later progress.
-        for event in core.rows("SELECT event_type,payload FROM events WHERE subject_type='task' AND subject_id=? AND substr(created_at,1,10)>=? ORDER BY created_at DESC,rowid DESC",(t['id'],stop)):
+        for event in later.get(t['id'],[]):
             payload=json.loads(event['payload'])
             if event['event_type']=='更新':t.update(payload.get('before',{}))
             elif event['event_type']=='顺延':t['planned_date']=payload.get('from_date')
-        t['daily_events']=core.rows("SELECT event_type,payload,created_at FROM events WHERE subject_type='task' AND subject_id=? AND substr(created_at,1,10)>=? AND substr(created_at,1,10)<? ORDER BY created_at,rowid",(t['id'],start,stop))
-        t['subtasks']=core.rows('SELECT id,title,completed,created_at,updated_at FROM subtasks WHERE task_id=? AND substr(created_at,1,10)<? ORDER BY created_at',(t['id'],stop))
+        t['subtasks']=[c for c in child_map.get(t['id'],[]) if c['updated_at'][:10]<stop and
+                       (c['created_at'][:10]>=start or c['updated_at'][:10]>=start)]
         for child in t['subtasks']:
-            if child['updated_at'][:10]>=stop:
-                child['completed']=None
-                child['role']='子事项期末状态未记录，不能把后续完成算入报告期'
-        children.extend(t['subtasks'])
-        if t['completed_at'] and t['completed_at'][:10]>=stop:t['status']='报告期末完成状态未记载（后续才完成）'
+            child['details']=richtext.plain(child.pop('details_html',''))
+        if t['completed_at'] and t['completed_at'][:10]>=stop:
+            t['status']='报告期末完成状态未记载';t['completed_at']=None
         t.pop('details_html',None)
-    for x in majors:
-        for field in ('main_html','side_html','extra_html'):x[field.replace('_html','_text')]=richtext.plain(x.pop(field))
-        for field in ('file_path','file_digest','personal_rel'):x.pop(field,None)
-    for n in notes:n['body']=richtext.plain(n.pop('body_html'));n['role']='临时想法；不能视为已执行工作'
+    tasks=[t for t in tasks if (start<=(t.get('planned_date') or '')<stop or
+           start<=(t.get('completed_at') or '')[:10]<stop or
+           not t.get('planned_date') and start<=t['created_at'][:10]<stop)]
+    # Restoring a task can also restore its project; refresh ownership before privacy checks.
+    projects=core.rows('SELECT id,name,local_only FROM projects ORDER BY created_at,id')
+    project_map={p['id']:p for p in projects}
+    for t in tasks:
+        p=project_map.get(t['project_id'],{})
+        t.update(project_name=p.get('name'),local_only=p.get('local_only',0))
+        children.extend(t['subtasks'])
+    involved={x['project_id'] for x in logs+tasks+items if x['project_id']}
+    projects=[p for p in projects if p['id'] in involved]
+    contexts=[dict(p,role='仅用于选定范围工作事项的项目归属') for p in projects]
     names=[p['name'] for p in projects]
     if notes or any(not x['project_id'] for x in logs+tasks+majors):names.append('未归属')
     if not names:names=['未归属']
     return {'kind':kind,'period_start':start,'period_end':stop,'end_inclusive':end,'projects':contexts,'project_names':names,
             'logs':logs,'tasks':tasks,'project_items':items,'major_records':majors,'scratch_notes':notes,'goals':goals,
-            'counts':{'工作记录':len(logs),'待办事项':len(tasks),'子事项':len(children),'项目事项':len(items),'会议与汇报':len(majors),'随手想法':len(notes),'目标上下文':len(goals)},
-            'evidence_rule':'仅范围内记录为工作事实，项目档案仅补上下文；无进度则待补充。截图不做视觉识别。'}
+            'counts':{'工作日志':len(logs),'待办事项':len(tasks),'子事项':len(children),'项目事项':len(items)},
+            'evidence_rule':'唯一事实来源为所选日期范围内的工作日志、待办及其子事项、项目事项；不读取项目档案、目标、随手记录、会议汇报或范围外事项。无进度写待补充。'}
 
 def report_preview(kind,start,end):
     facts=report_facts(kind,start,end);template=chosen_template('weekly' if kind=='周报' else 'monthly')

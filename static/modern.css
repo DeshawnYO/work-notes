@@ -1,4 +1,4 @@
-/* V2.1 新增模块样式：富文本编辑器、重大汇报、子事项、随手记录、文件管理。令牌继承 base.css。 */
+/* V2.1 新增模块样式：富文本编辑器、子事项、随手记录、文件管理。令牌继承 base.css。 */
 /* 富文本编辑器 */
 .rte-shell{display:flex;flex-direction:column;background:var(--surface);min-width:0;min-height:0;overflow:hidden}
 .rte-toolbar{display:flex;align-items:center;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--line-soft);padding:5px 8px;background:var(--surface);flex:none}
@@ -38,58 +38,6 @@
 .subtask-title{border:0;background:none;text-align:left;flex:1;min-width:0;color:var(--ink);padding:0;overflow-wrap:anywhere;font-size:12.5px}
 .subtask-title:hover{color:var(--accent)}
 .subtask-title.done{text-decoration:line-through;color:var(--ink4)}
-/* 重大汇报 */
-.page-major .page-scroll{display:flex;flex-direction:column;padding-top:14px;padding-bottom:14px;overflow:hidden}
-.major-layout{display:grid;grid-template-columns:280px minmax(0,1fr);flex:1;min-height:0;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.major-index{display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid var(--line);padding:14px 10px 0;background:var(--surface)}
-.major-index>input{width:100%}
-.major-filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 12px}
-.major-filters select{width:100%;font-size:11.5px;min-height:30px;padding:4px 6px}
-.major-filters #major-sort{grid-column:1/-1}
-.major-records{overflow-y:auto;min-height:0;scrollbar-width:thin}
-.major-record{display:block;width:100%;padding:12px 10px;border:0;border-top:1px solid var(--line-soft);border-left:2px solid transparent;background:transparent;text-align:left;color:var(--ink);line-height:1.55}
-.major-record:hover{background:var(--nav-bg)}
-.major-record.selected{background:var(--accent-soft);border-left-color:var(--accent)}
-.major-record strong{display:block;font-size:13px;font-weight:500;margin:5px 0;overflow-wrap:anywhere}
-.major-record small{display:block;font-size:11px;color:var(--ink3);margin-top:2px}
-.record-kind{display:inline-block;font-size:10px;padding:2px 5px;border-radius:4px;background:var(--soft);color:var(--ink3)}
-.record-kind.meeting{background:var(--accent-soft);color:var(--accent-deep)}
-.record-kind.report{background:var(--soft);color:var(--ink2)}
-.sync-dot{display:inline-block;font-size:10px;color:var(--ink4);margin-top:4px}
-.sync-dot.synced{color:var(--success)}
-.major-document{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
-.major-meta{padding:14px 20px 10px;border-bottom:1px solid var(--line);flex:none}
-.major-title-row{display:flex;align-items:center;gap:8px}
-.major-title-row>input{flex:1;width:100%;min-width:0;border:0;font-size:17px;font-weight:650;padding:4px 0;background:transparent;border-radius:0}
-.major-title-row>input:focus{box-shadow:none;border-bottom:1px solid var(--accent)}
-.major-info{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-top:12px}
-.major-info label{display:grid;gap:4px;font-size:11px;color:var(--ink3);min-width:0;flex:1;max-width:240px}
-.major-info label input,.major-info label select{width:100%;min-width:100px;font-size:11.5px;padding:5px 7px;min-height:30px}
-.major-info label:has([data-major-field="starts_at"]),.major-info label:has([data-major-field="ends_at"]){flex:1.4;min-width:160px}
-.major-draft-state{font-size:11px;color:var(--ink3);padding-top:8px}
-.major-editors{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:1;min-height:0;min-width:0}
-.major-editors.report{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
-.major-editor-panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
-.major-editor-panel+.major-editor-panel{border-left:1px solid var(--line)}
-.major-editor-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 16px 10px;flex:none}
-.major-editor-heading h2{font-size:13px;font-weight:650;margin:0}
-.major-editor-heading .row{gap:5px}
-.major-editor-heading button{font-size:11px;padding:5px 9px;min-height:29px}
-.major-editor-panel>.rte-shell{flex:1}
-.major-editor-panel .rte-editor{min-height:160px}
-.import-label{display:inline-flex;align-items:center;cursor:pointer;min-height:29px;font-size:11px;padding:5px 9px}
-.ai-boundary{font-size:10.5px;color:var(--ink3);padding:0 16px 8px;margin:0;line-height:1.6}
-.major-extra{flex:none;max-height:35%;overflow-y:auto;border-top:1px solid var(--line)}
-.major-extra summary{font-size:12px;color:var(--ink3);padding:10px 16px;cursor:pointer}
-.major-extra .rte-shell{margin:0 12px 12px}
-.major-extra .rte-editor{min-height:90px}
-.save-result{border-top:1px solid var(--line);background:var(--nav-bg);padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.save-result>div:first-child{min-width:0;flex:1}
-.save-result strong{font-size:12px;color:var(--success);margin-right:10px}
-.save-result span{font-size:11px;color:var(--ink3)}
-.saved-path{display:flex;align-items:flex-start;gap:5px;text-align:left;overflow-wrap:anywhere;word-break:break-all;padding:3px 0;line-height:1.5;font-size:11px;color:var(--ink2)}
-.save-result .row{gap:6px}
-.save-result .row button{font-size:11px;padding:5px 9px;min-height:28px}
 /* 文件管理 */
 .files-browser{padding:16px 20px;min-width:0}
 .file-breadcrumb{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;font-size:12px;color:var(--ink3)}
@@ -107,59 +55,18 @@
 .file-content-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--nav-bg);border-radius:var(--radius);padding:16px;font:12.5px/1.7 var(--sans);max-height:480px;overflow-y:auto;margin:8px 0 0}
 /* V2 弹窗与响应式 */
 .v2-question{width:min(460px,94vw)}
-@media(max-width:1180px) and (min-width:768px){
- .major-layout{grid-template-columns:250px minmax(0,1fr)}
- .major-meta{padding:14px 16px 10px}
- .major-title-row>input{font-size:16px}
-}
-@media(max-width:950px){
- .major-title-row{flex-wrap:wrap}
- .major-title-row>input{flex-basis:100%}
- .major-editor-heading{gap:6px}
- .major-info label{min-width:100px}
- .file-modified{display:none}
-}
+@media(max-width:950px){.file-modified{display:none}}
 @media(max-width:767px){
- .page-major .page-scroll{overflow-y:auto;display:block}
- .major-layout{display:flex;flex-direction:column;overflow:visible;min-height:100%}
- .major-index{padding:12px;border-right:0;border-bottom:1px solid var(--line)}
- .major-filters{grid-template-columns:1fr 1fr 1fr;margin:8px 0}
- .major-filters #major-sort{grid-column:auto}
- .major-records{display:flex;gap:0;max-height:180px;overflow-x:auto;min-height:70px;flex:none}
- .major-record{min-width:200px;max-width:220px;border-top:0;border-left:0;border-bottom:2px solid transparent}
- .major-record.selected{border-bottom-color:var(--accent);border-left-color:transparent}
- .major-record strong{font-size:12.5px}
- .major-document{overflow:visible;min-height:480px}
- .major-meta{padding:12px 14px 8px}
- .major-title-row>input{font-size:16px}
- .major-info{gap:8px}
- .major-info label{flex:1;min-width:120px;max-width:none}
- .major-info label:has([data-major-field="starts_at"]),.major-info label:has([data-major-field="ends_at"]){min-width:140px;flex:1}
- .major-editors,.major-editors.report{display:flex;flex-direction:column;overflow:visible}
- .major-editor-panel{min-height:340px;max-height:560px;flex:none}
- .major-editor-panel+.major-editor-panel{border-left:0;border-top:1px solid var(--line)}
- .major-editor-panel .rte-editor{min-height:190px;max-height:360px;padding:14px 16px}
- .major-extra{max-height:240px}
- .major-extra .rte-editor{min-height:90px}
- .major-editor-heading{padding:12px 14px 8px}
- .save-result{padding:12px 14px;display:block}
- .save-result .row{margin-top:8px;justify-content:flex-start}
- .save-result>div:first-child{width:100%}
  .rte-toolbar{padding:4px 5px}
  .rte-toolbar button{padding:4px 6px}
  .files-browser{padding:12px 14px}
  .file-list-row{gap:8px}
  .file-name{font-size:12.5px}
 }
-@media(max-width:359px){
- .major-filters{grid-template-columns:1fr 1fr}
- .major-filters #major-sort{grid-column:1/-1}
- .major-info label{min-width:100px}
-}
 @media print{
- .rte-toolbar,.major-index,.major-meta,.save-result{display:none!important}
- .workspace,.app-shell,.page-scroll,.major-layout,.major-document,.major-editors{height:auto;overflow:visible;display:block}
- .major-editor-panel,.rte-editor{max-height:none;overflow:visible}
+ .rte-toolbar{display:none!important}
+ .workspace,.app-shell,.page-scroll{height:auto;overflow:visible;display:block}
+ .rte-editor{max-height:none;overflow:visible}
 }
 
 /* V2.2 centralized settings and whole-document archive editing */

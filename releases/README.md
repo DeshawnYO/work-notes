@@ -2,6 +2,8 @@
 
 GitHub Release 仅保留最新 Windows 试用版本 **2.5.1**。历史 Release 及安装附件按维护者要求移除；源码标签、历史文档和作者本地原包保留，旧版下载链接不再作为可用入口。
 
+最新本地安装包见 [3.2.1 版本说明](windows/3.2.1/README.md)。
+
 | 版本 | 说明 | Windows x64 安装包 |
 | --- | --- | --- |
 | [2.5.1](windows/2.5.1/) | 四象限拖动、导航展开收起、顺延记录去重、默认关闭的项目数据整理与最新绿色圆形图标；数据结构8，预发布。 | [下载](https://github.com/DeshawnYO/work-notes/releases/download/v2.5.1/Work-Notes-2.5.1-Windows-x64.exe) |
