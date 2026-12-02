@@ -14,14 +14,15 @@ def main():
     stage=ROOT/('build/windows-app-'+app_version.VERSION+'-'+datetime.now().strftime('%Y%m%d-%H%M%S'))
     stage.mkdir(parents=True,exist_ok=False)
     backend=stage/'backend';backend.mkdir(exist_ok=True)
-    for name in ('core.py','server.py','ai_archive.py','project_dossier.py','desktop_backend.py','data_storage.py','app_version.py','v2_data.py','richtext.py','notes.py','workbench_v2.py','v22_services.py','default_templates.py','project_requirements.py','report_generation.py','daily_organization.py','mcp_bridge.py','mcp_tools.py','desktop_startup.py'):
+    for name in ('core.py','server.py','ai_archive.py','project_dossier.py','desktop_backend.py','data_storage.py','app_version.py','v2_data.py','richtext.py','notes.py','note_export.py','workbench_v2.py','v22_services.py','default_templates.py','project_requirements.py','report_generation.py','daily_organization.py','mcp_bridge.py','mcp_tools.py','desktop_startup.py','app_updater.py'):
         shutil.copy2(ROOT/name,backend/name)
     static = backend / 'static'
     static.mkdir()
     for name in ('index.html', 'app-icon.png', 'style.css', 'app.js', 'v2.js', 'v22.js',
                  'v23.js', 'v25.js', 'report-jobs.js', 'appearance.js', 'pearl.js',
-                 'workspace.js', 'notes.js', 'task-reminders.js', 'agent-settings.js', 'gsap.min.js'):
+                 'workspace.js', 'notes.js', 'note-markdown.js', 'task-reminders.js', 'agent-settings.js', 'app-updater.js', 'gsap.min.js'):
         shutil.copy2(ROOT / 'static' / name, static / name)
+    shutil.copytree(ROOT / 'static/note-vendor', static / 'note-vendor')
     shutil.copytree(ROOT / 'vendor', backend / 'vendor',
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     (backend/'installed.marker').write_text('Work Notes installed application. Data lives outside this directory.\n',encoding='utf-8')
@@ -53,6 +54,7 @@ def main():
 已有 WebView2 的电脑可离线安装工作笔记。
 
 原「工作记录」更名为「工作日志」。随手记录自动显示本机文件树，文件按点击预览，可在选定目录新建 Markdown。
+设置 → 外观设置新增三套可切换的液态玻璃风格（晴光浮岛 / 曜石棱镜 / 水墨琉璃），原有经典主题全部保留。
 原「工作汇报」入口及会议录音、转写、汇报编辑与 Word 归档功能已下线。
 已有历史数据库记录、录音和 Word 归档保留。周报与月报继续使用「工作报告」。
 跨天未完成待办主动放弃顺延后停止提醒。可在「设置 / 工作时间与提醒」开启下班前提醒。

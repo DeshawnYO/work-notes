@@ -2,7 +2,7 @@
 
 一个以本机文件和数据为中心的个人工作管理工具：把今日待办、工作日志、项目档案与工作报告放在一起，减少重复整理。
 
-当前源码版本 **3.2.1**。随手记录直接显示本机文件树，点击文件读取内容，支持 Markdown 编辑、预览和沉浸写作。Windows 轻量安装包使用系统已有的 WebView2 Runtime。[更新记录](CHANGELOG.md)
+当前源码版本 **3.2.3**。随手记录支持离线 Markdown、Mermaid 和公式预览，以及 PDF、Word 导出。Windows 安装包使用系统已有的 WebView2 Runtime。[更新记录](CHANGELOG.md)
 
 今日事项支持四象限拖动，导航可展开/收起；昨日事项顺延后，工作日志只保留最新计划日期。每日项目数据整理默认关闭，可选择项目、手动执行并集中查看结果。图标使用最新绿色圆形小狗与小黄鸭。保留[后台报告](docs/requirements/V2.3.2/产品设计与验收.md)、[月度需求管理](docs/requirements/V2.3.1/产品设计与验收.md)和[V2.4记录/报告交互](docs/requirements/V2.4/产品设计与验收.md)。
 
@@ -42,7 +42,7 @@ V2.2 沿用 V2.1 的纸白、细分割线与陶土色点缀的编辑风界面。
 
 ## 下载安装
 
-公开附件见 [GitHub Releases](https://github.com/DeshawnYO/work-notes/releases)。本地封装的信息见 [3.2.1 Windows 版本说明](releases/windows/3.2.1/README.md)。
+公开附件见 [GitHub Releases](https://github.com/DeshawnYO/work-notes/releases)。本地封装的信息见 [3.2.3 Windows 版本说明](releases/windows/3.2.3/README.md)。
 
 完整目录见 [安装包与历史版本](releases/README.md)。安装前核对校验值，建议使用独立数据与项目副本试用。仅允许非商业用途。
 

@@ -27,6 +27,7 @@ import daily_organization
 import mcp_tools
 import notes
 import desktop_startup
+import app_updater
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("PERSONAL_WORKBENCH_PORT", "18763"))
@@ -35,7 +36,7 @@ MCP_TOKEN = secrets.token_urlsafe(32)
 STATIC = core.HERE / "static"
 
 APPEARANCE_OPTIONS = {
-    'theme': ('light', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'),
+    'theme': ('light', 'tahoe', 'prism', 'celadon', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'),
     'density': ('regular', 'comfy', 'compact'),
     'motion': ('full', 'reduced'),
 }
@@ -156,9 +157,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(page, content_type="text/html; charset=utf-8")
             if path == '/app-icon.png':
                 return self.send_data((STATIC/'app-icon.png').read_bytes(),content_type='image/png')
-            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/task-reminders.js", "/agent-settings.js", "/gsap.min.js", "/style.css"):
+            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/note-markdown.js", "/task-reminders.js", "/agent-settings.js", "/app-updater.js", "/gsap.min.js", "/style.css"):
                 mime = "text/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
                 return self.send_data((STATIC / path[1:]).read_bytes(), content_type=mime)
+            if re.fullmatch(r'/note-vendor/[a-z-]+\.js', path):
+                return self.send_data((STATIC / path[1:]).read_bytes(), content_type="text/javascript; charset=utf-8")
             if path == "/api/health":
                 return self.send_data({"app": "personal-workbench", "version": 2, "product_version":app_version.VERSION, "schema_version":app_version.SCHEMA_VERSION, "revision": app_version.REVISION, "installation": str(core.HERE), "data_dir": str(core.DATA)})
             if path == '/api/appearance':
@@ -168,7 +171,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data({'error': '会话已失效，请刷新工作台'}, 403)
                 with notes.LOCK:
                     body, mime = notes.image(query)
-                return self.send_data(body, content_type=mime)
+                extra = None
+                if mime == 'image/svg+xml':
+                    extra = {'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"}
+                return self.send_data(body, content_type=mime, extra=extra)
             if path == '/api/requirements':
                 return self.send_data(project_requirements.list_items(query))
             if path in ('/api/requirements/export', '/api/requirements/template', '/api/requirements/errors'):
@@ -179,7 +185,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(body, content_type=project_requirements.XLSX_MIME,
                                       extra={'Content-Disposition': "attachment; filename*=UTF-8''" + urllib.parse.quote(name)})
             if path == '/api/desktop/busy':
-                return self.send_data({"busy": desktop_busy()})
+                return self.send_data({"busy": desktop_busy() or app_updater.is_busy()})
+            if path == '/api/update/status':
+                return self.send_data(app_updater.public_status())
+            if path == '/api/update/install-plan':
+                return self.send_data(app_updater.install_plan())
             if path == '/api/report-jobs':
                 return self.send_data(report_generation.list_jobs())
             if path == '/api/report-jobs/status':
@@ -210,7 +220,8 @@ class Handler(BaseHTTPRequestHandler):
                           "scratch_notes":notes.home_notes(),
                           "scratch_pending":notes.migration_pending(),
                           "product_version":app_version.VERSION,
-                          "mcp_access": mcp_tools.settings(), "desktop_startup": desktop_startup.settings()}
+                          "mcp_access": mcp_tools.settings(), "desktop_startup": desktop_startup.settings(),
+                          "app_update": app_updater.public_status()}
                 return self.send_data(result)
             if path == '/api/templates':
                 return self.send_data(v22_services.templates(query.get('project_id') or None))
@@ -341,6 +352,11 @@ class Handler(BaseHTTPRequestHandler):
                 project_dossier.project(query.get('project_id',''))
                 return self.send_data(project_dossier.extract_upload(query.get('name',''),self.read_body()))
             data = self.read_json() if self.command != "DELETE" else {}
+            if path == '/api/notes/export-word' and self.command == 'POST':
+                from note_export import word_export
+                body, name = word_export(data)
+                return self.send_data(body, content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                      extra={"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(name)})
             if path.startswith('/api/notes/') and self.command == 'POST':
                 return self.send_data(notes.dispatch(path.rsplit('/', 1)[-1], data))
             if path == '/api/task-reminders/status' and self.command == 'POST':
@@ -474,6 +490,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(mcp_tools.client_config())
             if path == '/api/desktop/startup' and self.command == 'POST':
                 return self.send_data(desktop_startup.settings(data))
+            if path == '/api/update/check' and self.command == 'POST':
+                return self.send_data(app_updater.check_for_updates(force=bool(data.get('force'))))
+            if path == '/api/update/download' and self.command == 'POST':
+                return self.send_data(app_updater.start_download())
+            if path == '/api/update/cancel' and self.command == 'POST':
+                return self.send_data(app_updater.cancel_download())
+            if path == '/api/update/skip' and self.command == 'POST':
+                return self.send_data(app_updater.skip_version(data.get('version', '')))
+            if path == '/api/update/settings' and self.command == 'POST':
+                return self.send_data(app_updater.save_settings(data))
             if path == "/api/settings":
                 hour = int(data.get("archive_hour"))
                 if hour < 0 or hour > 23:

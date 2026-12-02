@@ -20,7 +20,7 @@ import app_version
 
 BACKEND = (
     'ai_archive.py', 'app_version.py', 'core.py', 'daily_organization.py', 'data_storage.py',
-    'default_templates.py', 'macos_services.py', 'notes.py',
+    'default_templates.py', 'macos_services.py', 'notes.py', 'note_export.py',
     'project_dossier.py', 'project_requirements.py',
     'report_generation.py', 'richtext.py', 'server.py', 'v22_services.py', 'v2_data.py',
     'workbench_v2.py', 'mcp_bridge.py', 'mcp_tools.py', 'desktop_startup.py',
@@ -28,7 +28,7 @@ BACKEND = (
 CONFIG = ('build.py', 'build.sh', 'desktop.py', 'README.md',
           'requirements.txt', 'work-notes.spec')
 WEB = (
-    'app-icon.png', 'app.js', 'appearance.js', 'gsap.min.js', 'index.html', 'notes.js', 'task-reminders.js',
+    'app-icon.png', 'app.js', 'appearance.js', 'gsap.min.js', 'index.html', 'notes.js', 'note-markdown.js', 'task-reminders.js',
     'pearl.js', 'report-jobs.js', 'style.css', 'v2.js', 'v22.js',
     'v23.js', 'v25.js', 'workspace.js', 'agent-settings.js',
 )
@@ -39,7 +39,8 @@ def program_files():
                                         'assets/brand/work-notes.png')]
     files.extend(PACKAGING / file for file in CONFIG)
     files.extend(ROOT / 'static' / file for file in WEB)
-    files.extend(ROOT / 'static/licenses' / name for name in ('GSAP-LICENSE.txt', 'scaffold-master-MIT.txt'))
+    files.extend((ROOT / 'static/licenses').glob('*.txt'))
+    files.extend((ROOT / 'static/note-vendor').glob('*.js'))
     for file in files:
         if not file.is_file() or file.is_symlink() or not file.resolve().is_relative_to(ROOT):
             raise ValueError(f'程序文件缺失或为外部链接：{file}')

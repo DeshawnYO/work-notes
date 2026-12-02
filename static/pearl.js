@@ -5,11 +5,26 @@
   const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
   const skip = () => reducedQuery.matches || appearance.value.motion === 'reduced' || document.hidden || !window.gsap;
   const ease = { reveal: 'expo.out', glide: 'power4.out', exit: 'power2.in', settle: 'back.out(1.6)' };
+  const liquidThemes = [
+    ['tahoe', '晴光浮岛', '浅色晨曦液态玻璃 · 左悬浮岛与顶周历'],
+    ['prism', '曜石棱镜', '深空光学液态玻璃 · 顶悬浮坞与满宽三栏'],
+    ['celadon', '水墨琉璃', '东方青瓷液态玻璃 · 极简图标轨与一体桌板'],
+  ];
   const themes = [['light','珍珠浅色'],['dark','曜石深色'],['ocean','雾蓝'],['forest','森林'],['sand','暖砂'],['garden','花园手记'],['auto','跟随系统']];
   let appearanceNotice = '';
   const segmented = (key, options) => `<div class="pearl-segmented" role="group" aria-label="${key === 'density' ? '内容密度' : '动态效果'}">${options.map(([value, label]) => `<button type="button" data-action="pearl-preference" data-key="${key}" data-value="${value}" aria-pressed="${appearance.value[key] === value}">${label}</button>`).join('')}</div>`;
+  function themeCardMarkup(id, label, desc = '') {
+    const previewInner = id === 'prism'
+      ? '<span class="lg-prev-dock"><i></i><b></b><i></i></span><span class="lg-prev-cols"><em></em><em></em><em></em></span>'
+      : id === 'celadon'
+      ? '<span class="lg-prev-slim"><i></i><i></i><i></i></span><span class="lg-prev-wings"><b></b><em></em></span>'
+      : id === 'tahoe'
+      ? '<span class="lg-prev-island"><i></i><i></i><i></i></span><span class="lg-prev-stage"><b></b><em></em></span>'
+      : '<span class="pearl-preview-rail"><i></i><i></i><i></i></span><span class="pearl-preview-main"><i></i><b></b><em></em></span>';
+    return `<button type="button" class="pearl-theme-card ${desc ? 'lg-theme-card' : ''}" role="radio" aria-checked="${appearance.value.theme === id}" tabindex="${appearance.value.theme === id ? '0' : '-1'}" data-action="pearl-theme" data-theme="${id}" aria-label="${label}"><span class="pearl-theme-preview" data-preview="${id}" aria-hidden="true">${previewInner}</span><span class="lg-theme-meta"><span><strong>${label}</strong>${desc ? `<small>${desc}</small>` : ''}</span><span class="pearl-theme-check" aria-hidden="true">✓</span></span></button>`;
+  }
   function appearanceContent() {
-    return `<div class="pearl-appearance"><section class="panel"><h2>选择你的工作空间</h2><p class="hint">主题立即生效，外观偏好随工作台数据保存在本机。</p><div class="pearl-theme-grid" role="radiogroup" aria-label="界面主题">${themes.map(([id, label]) => `<button type="button" class="pearl-theme-card" role="radio" aria-checked="${appearance.value.theme === id}" tabindex="${appearance.value.theme === id ? '0' : '-1'}" data-action="pearl-theme" data-theme="${id}" aria-label="${label}"><span class="pearl-theme-preview" data-preview="${id}" aria-hidden="true"><span class="pearl-preview-rail"><i></i><i></i><i></i></span><span class="pearl-preview-main"><i></i><b></b><em></em></span></span><span>${label}<span class="pearl-theme-check" aria-hidden="true">✓</span></span></button>`).join('')}</div><p class="hint" style="margin-top:16px">跟随系统会随操作系统自动切换浅色与深色。</p></section><section class="panel"><div class="pearl-preference"><div><strong>内容密度</strong><p class="hint">调整列表间距、卡片留白与控件高度。</p></div>${segmented('density',[['comfy','宽松'],['regular','标准'],['compact','紧凑']])}</div><div class="pearl-preference"><div><strong>动态效果</strong><p class="hint">页面入场、导航滑动、按钮反馈与弹窗展开。系统的减少动态效果设置始终优先。</p></div>${segmented('motion',[['full','完整动效'],['reduced','减少动效']])}</div></section><p class="hint" id="pearl-preference-status" role="status">${esc(appearanceNotice)}</p></div>`;
+    return `<div class="pearl-appearance"><section class="panel"><h2>液态玻璃风格（Liquid Glass）</h2><p class="hint">三套独立光学材质与空间骨架，切换后立即生效并保存在本机。可随时在液态玻璃与经典外观之间自由切换。</p><div class="pearl-theme-grid lg-theme-grid" role="radiogroup" aria-label="液态玻璃主题">${liquidThemes.map(([id, label, desc]) => themeCardMarkup(id, label, desc)).join('')}</div></section><section class="panel"><h2>经典外观</h2><p class="hint">保留原有珍珠玻璃、深色及插画外观；跟随系统会随操作系统自动切换浅色与深色。</p><div class="pearl-theme-grid" role="radiogroup" aria-label="经典界面主题">${themes.map(([id, label]) => themeCardMarkup(id, label)).join('')}</div></section><section class="panel"><div class="pearl-preference"><div><strong>内容密度</strong><p class="hint">调整列表间距、卡片留白与控件高度。</p></div>${segmented('density',[['comfy','宽松'],['regular','标准'],['compact','紧凑']])}</div><div class="pearl-preference"><div><strong>动态效果</strong><p class="hint">页面入场、导航滑动、按钮反馈与弹窗展开。系统的减少动态效果设置始终优先。</p></div>${segmented('motion',[['full','完整动效'],['reduced','减少动效']])}</div></section><p class="hint" id="pearl-preference-status" role="status">${esc(appearanceNotice)}</p></div>`;
   }
   const legacySettings = settingsView;
   settingsView = function() {
@@ -62,16 +77,36 @@
     buttons[index].focus(); buttons[index].click();
   });
 
+  if (!document.querySelector('.liquid-ambient')) {
+    const ambient = document.createElement('div');
+    ambient.className = 'liquid-ambient';
+    ambient.setAttribute('aria-hidden', 'true');
+    ambient.innerHTML = '<span></span><span></span><span></span>';
+    document.body.prepend(ambient);
+  }
   const sidebar = document.querySelector('.sidebar');
   const thumb = sidebar.querySelector('.pearl-nav-thumb');
   const topbar = document.querySelector('.pearl-topbar');
   function syncThumb(instant = false) {
     const active = sidebar.querySelector('.nav-item.active');
     if (!active || matchMedia('(max-width:767px)').matches) return;
+    const isTopDock = document.documentElement.dataset.theme === 'prism';
     const railRect = sidebar.getBoundingClientRect(), rect = active.getBoundingClientRect();
     const y = rect.top - railRect.top + sidebar.scrollTop;
-    if (skip() || instant) { if (window.gsap) gsap.set(thumb, { y, height: rect.height }); else thumb.style.transform = `translateY(${y}px)`; }
-    else gsap.to(thumb, { y, height: rect.height, duration: .52, ease: ease.glide, overwrite: true });
+    const x = rect.left - railRect.left + sidebar.scrollLeft;
+    if (!isTopDock) {
+      if (window.gsap) gsap.set(thumb, { x: 0, clearProps: 'width' });
+      else { thumb.style.width = ''; }
+      if (skip() || instant) { if (window.gsap) gsap.set(thumb, { y, height: rect.height }); else thumb.style.transform = `translateY(${y}px)`; }
+      else gsap.to(thumb, { y, height: rect.height, duration: .52, ease: ease.glide, overwrite: true });
+    } else {
+      if (skip() || instant) {
+        if (window.gsap) gsap.set(thumb, { x, y, width: rect.width, height: rect.height });
+        else { thumb.style.width = rect.width + 'px'; thumb.style.height = rect.height + 'px'; thumb.style.transform = `translate(${x}px,${y}px)`; }
+      } else {
+        gsap.to(thumb, { x, y, width: rect.width, height: rect.height, duration: .52, ease: ease.glide, overwrite: true });
+      }
+    }
   }
   new ResizeObserver(() => syncThumb(true)).observe(sidebar);
   window.addEventListener('resize', () => syncThumb(true));
@@ -93,7 +128,7 @@
       ghost = main.cloneNode(true); ghost.removeAttribute('id'); ghost.classList.add('pearl-page-ghost');
       ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;
       ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
-      ghost.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;padding:${computed.padding};display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;z-index:4;pointer-events:none;background:var(--canvas)`;
+      ghost.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;padding:${computed.padding};display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;z-index:4;pointer-events:none;background:var(--ghost-bg,var(--canvas))`;
       document.body.appendChild(ghost);
       gsap.to(ghost, { opacity: 0, scale: .988, duration: .18, ease: ease.exit, onComplete: () => ghost.remove() });
     }
@@ -210,6 +245,6 @@
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) finishMotion(); });
   reducedQuery.addEventListener('change', () => { if (skip()) finishMotion(); });
-  document.addEventListener('work-notes-appearance', () => { if (skip()) finishMotion(); syncAppearanceControls(); });
+  document.addEventListener('work-notes-appearance', () => { if (skip()) finishMotion(); syncAppearanceControls(); requestAnimationFrame(() => syncThumb(true)); });
   if (!skip()) gsap.fromTo('.brand,.nav-list,.pearl-topbar>*', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: .6, stagger: .06, ease: ease.reveal, clearProps: 'opacity,transform' });
 })();

@@ -7,7 +7,7 @@ theme = root / 'static/notebook.css'
 (root / 'static/style.css').write_text(
     '\n'.join((root / 'static' / name).read_text(encoding='utf-8') for name in (
         'base.css', 'notebook.css', 'dossier.css', 'experience.css', 'modern.css',
-        'pearl-tokens.css', 'pearl.css', 'notes.css',
+        'pearl-tokens.css', 'pearl.css', 'notes.css', 'liquid-glass.css',
     )),
     encoding='utf-8',
 )

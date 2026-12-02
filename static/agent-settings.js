@@ -11,6 +11,7 @@ function agentSettingsContent() {
   const startup = state.data.desktop_startup;
   const access = state.data.mcp_access;
   return `<div class="v22-settings-content agent-settings">
+    ${typeof updateSettingsMarkup === 'function' ? updateSettingsMarkup() : ''}
     <section class="panel settings-card">
       <h2>启动设置</h2>
       <label class="v25-switch">

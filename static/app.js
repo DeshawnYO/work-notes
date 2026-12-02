@@ -83,6 +83,62 @@ function qs(params){return new URLSearchParams(params).toString()}
 function projectName(id){return state.data.projects.find(p=>p.id===id)?.name||((state.data.removed_projects||[]).find(p=>p.id===id)?.name?((state.data.removed_projects||[]).find(p=>p.id===id).name+'（已移出）'):'未归属')}
 function goalName(id){return state.data.goals.find(g=>g.id===id)?.title||''}
 function uiIcon(name,extra=''){return `<svg class="ui-icon ${extra}" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`}
+function closeActionMenu({restoreFocus=false}={}) {
+  const menu=document.getElementById('workbench-action-menu');
+  if(!menu)return;
+  if(restoreFocus)menu.opener?.focus({preventScroll:true});
+  menu.remove();
+}
+function showActionMenu(label, items, opener, x, y) {
+  closeActionMenu();
+  const menu=document.createElement('div');
+  menu.id='workbench-action-menu';
+  menu.className='workbench-action-menu';
+  menu.setAttribute('role','group');
+  menu.setAttribute('aria-label',label);
+  menu.opener=opener;
+  for(const {action,label:text,icon,danger,disabled,data} of items){
+    const button=document.createElement('button');
+    button.type='button';
+    button.dataset.action=action;
+    Object.assign(button.dataset,data);
+    button.disabled=Boolean(disabled);
+    if(danger)button.classList.add('danger-text');
+    if(icon)button.innerHTML=uiIcon(icon);
+    button.append(document.createTextNode(text));
+    menu.append(button);
+  }
+  document.body.append(menu);
+  const rect=opener.getBoundingClientRect();
+  if(!x&&!y){x=rect.left;y=rect.bottom}
+  menu.style.left=Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-4))+'px';
+  menu.style.top=Math.max(4,Math.min(y,innerHeight-menu.offsetHeight-4))+'px';
+  menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+}
+document.addEventListener('pointerdown',event=>{
+  if(!event.target.closest('#workbench-action-menu'))closeActionMenu();
+});
+document.addEventListener('keydown',event=>{
+  const menu=document.getElementById('workbench-action-menu');
+  if(!menu)return;
+  if(event.key==='Escape'){
+    event.preventDefault();
+    closeActionMenu({restoreFocus:true});
+  }else if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    const buttons=[...menu.querySelectorAll('button:not(:disabled)')];
+    if(!buttons.length)return;
+    event.preventDefault();
+    const step=event.key==='ArrowDown'?1:-1;
+    buttons[(buttons.indexOf(document.activeElement)+step+buttons.length)%buttons.length].focus();
+  }
+});
+document.addEventListener('contextmenu',event=>{
+  const card=event.target.closest('.page-home .matrix .task-card[data-task-id]');
+  if(!card)return;
+  event.preventDefault();
+  showActionMenu('事项操作',[{action:'delete-quadrant-task',label:'删除事项',icon:'trash',danger:true,
+    data:{id:card.dataset.taskId}}],card.querySelector('.task-title'),event.clientX,event.clientY);
+});
 function toast(message,isError=false){toastBox.innerHTML=uiIcon(isError?'alert':'check-circle')+`<span>${esc(message)}</span>`;toastBox.className=isError?'error':'';toastBox.style.display='flex';clearTimeout(toast.timer);toast.timer=setTimeout(()=>toastBox.style.display='none',4100)}
 function setButtonBusy(button,busy){if(!button)return;button.disabled=busy;button.classList?.toggle('is-busy',busy);if(busy)button.setAttribute?.('aria-busy','true');else button.removeAttribute?.('aria-busy')}
 function decorateControls(root){
@@ -121,7 +177,7 @@ function selectToday(){const today=localDate(new Date());state.date=today;state.
 async function refreshCurrentDay(resume=false){
   if(document.visibilityState==='hidden')return;
   const today=localDate(new Date());
-  if(!resume&&!calendarResumePending&&today===calendarDay)return;
+  if(!calendarResumePending&&today===calendarDay)return;
   calendarDay=today;state.date=today;
   // Inline edits live in the DOM; defer replacement until the user saves or cancels.
   if(state.page==='inbox'&&document.querySelector('.daily-task-edit')){calendarResumePending=true;return}
@@ -144,6 +200,7 @@ function head(title,subtitle,actions=''){return `<div class="page-head"><div><di
 function empty(title,description,button=''){return `<div class="empty-page"><svg class="empty-notebook" viewBox="0 0 100 90" aria-hidden="true" focusable="false"><path class="empty-page-shadow" d="M23 18h51v57H23Z"/><path d="M17 13h51v57H17Z"/><path d="M27 13v57M21 22h10M21 33h10M21 44h10M21 55h10M36 28h23M36 37h23M36 46h15M58 13v14l5-3 5 3V13"/><path class="empty-pencil" d="m65 62 14-31 6 3-14 31-6 4v-7Zm12-27 6 3"/></svg><strong>${title}</strong><span>${description}</span>${button}</div>`}
 function selectProjects(selected='',blank='不关联项目'){return `<option value="">${blank}</option>`+state.data.projects.map(p=>`<option value="${p.id}" ${selected===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
 function renderPaper(markup){
+  if(main.dataset.view!==state.page)closeActionMenu();
   if(main.dataset.view==='notes')captureNotesPosition();
   const changed=main.dataset.view!==state.page;
   if(changed)pageEnterUntil=performance.now()+240;
@@ -181,20 +238,21 @@ function homeView(){
   const weekGoals=state.data.goals.filter(g=>(g.period_kind||'周')==='周'&&g.week_start===monday&&g.status!=='已取消');
   const monthGoals=state.data.goals.filter(g=>g.period_kind==='月'&&g.week_start===month&&g.status!=='已取消');
   const visible=state.data.tasks.filter(t=>t.status!=='已取消'),active=visible.filter(t=>t.status!=='已完成');
-  const todays=visible.filter(t=>t.planned_date===state.date||t.completed_at?.slice(0,10)===state.date||(!t.planned_date&&t.due_date&&(t.status==='已完成'?t.due_date===state.date:t.due_date<=state.date)));
+  const todays=visible.filter(t=>t.planned_date?t.planned_date===state.date:(t.completed_at?.slice(0,10)===state.date||(t.due_date&&(t.status==='已完成'?t.due_date===state.date:t.due_date<=state.date))));
   const openFirst=(a,b)=>Number(a.status==='已完成')-Number(b.status==='已完成');
   const known=todays.filter(t=>t.important!==null&&t.urgent!==null).sort(openFirst),unknown=todays.filter(t=>t.important===null||t.urgent===null).sort(openFirst);
   const waiting=active.filter(t=>t.status==='等待反馈'||t.status==='受阻'),todayLogs=state.data.logs.filter(l=>l.event_date===state.date);
-  const qdefs=[['11','重要紧急','近期要处理'],['10','重要不紧急','为关键目标留出时间'],['01','不重要紧急','尽快处理或跟进'],['00','不重要不紧急','批量处理或暂存']];
+  const qdefs=[['11','紧急且重要','近期要处理','q11'],['10','不紧急但重要','为关键目标留出时间','q10'],['01','紧急但不重要','尽快处理或跟进','q01'],['00','不紧急不重要','批量处理或暂存','q00']];
   const qchoices=[['?','待判断'],...qdefs];
-  const quick=`<section class="quick-compose panel" aria-label="添加今日事项"><form id="quick-form" class="quick-form"><label class="sr-only" for="quick-title">事项名称</label><input id="quick-title" name="title" required autocomplete="off" value="${attr(state.quickDraft)}" placeholder="记下今天要做的事…"><label class="sr-only" for="quick-project">关联事项项目</label><select id="quick-project">${selectProjects(state.quickProjectId,'暂不关联项目')}</select><button class="primary-btn" type="submit">添加</button></form>
+  const quickPlaceholder=state.date===localDate(new Date())?'记下今天要做的事…':`记下 ${humanDay(state.date)} 要做的事…`;
+  const quick=`<section class="quick-compose panel" aria-label="添加今日事项"><form id="quick-form" class="quick-form"><label class="sr-only" for="quick-title">事项名称</label><input id="quick-title" name="title" required autocomplete="off" value="${attr(state.quickDraft)}" placeholder="${attr(quickPlaceholder)}"><label class="sr-only" for="quick-project">关联事项项目</label><select id="quick-project">${selectProjects(state.quickProjectId,'暂不关联项目')}</select><button class="primary-btn" type="submit">添加</button></form>
   <div class="quick-settings"><label class="quick-interrupt"><input id="quick-interrupt" type="checkbox" ${state.quickInterrupt?'checked':''}> 临时事项</label><div class="quick-priorities" aria-label="事项优先级"><span class="quick-priority-caption">优先级</span>${qchoices.map(([q,label])=>`<button type="button" class="priority-chip ${state.quickQuadrant===q?'active':''}" data-action="quick-priority" data-q="${q}" aria-pressed="${state.quickQuadrant===q}">${label}</button>`).join('')}</div></div>
   ${state.quickGoalId?`<div class="quick-context">关联目标：${esc(goalName(state.quickGoalId))}<button type="button" data-action="clear-quick-goal" aria-label="取消关联目标">×</button></div>`:''}</section>`;
   const notes=`<section class="panel"><div class="panel-body"><div class="label-row"><h2 class="section-title">今天的工作日志</h2><button class="text-btn" data-page="inbox">查看全部</button></div>${todayLogs.length?todayLogs.slice(0,4).map(l=>`<div class="context-item"><strong>${esc(l.body)}</strong><small>${esc(projectName(l.project_id))} · ${esc(l.kind)} · <button class="text-btn" data-action="edit-log" data-id="${l.id}">编辑</button></small></div>`).join(''):'<div class="empty-sm">记下沟通结论与今天的进展。</div>'}</div></section>`;
   return head('今日工作','先确定方向，再安排今天。',`<span class="head-date">${humanDay(state.date)}<small>${weekday[parseDay(state.date).getDay()]}</small></span>`)+`<div class="home-layout"><div class="home-main">
   <section class="panel goals-panel"><div class="goals-column"><div class="goals-heading"><div><h2>${thisWeek?'本周目标':'周目标'}</h2><span class="period-caption">${humanDay(monday)} — ${humanDay(addDays(monday,6))}</span></div><button class="text-btn" data-action="new-goal">＋ 添加</button></div><div class="goal-list">${weekGoals.length?weekGoals.map(goalCard).join(''):`<div class="empty-sm">${thisWeek?'本周':'这一周'}要交付什么结果？</div>`}</div></div><div class="goals-column"><div class="goals-heading"><div><h2>本月方向</h2><span class="period-caption">${parseDay(month).getMonth()+1} 月目标</span></div><button class="text-btn" data-action="new-month-goal">＋ 添加</button></div><div class="goal-list">${monthGoals.length?monthGoals.map(goalCard).join(''):'<div class="empty-sm">记下一件本月要达成的事。</div>'}</div></div></section>
   <div class="day-strip" aria-label="选择工作日期"><button class="outline-btn week-nav" data-action="home-week" data-offset="-1">${uiIcon('chevron-left')}上一周</button><div class="week-days">${Array.from({length:7},(_,i)=>{const day=addDays(monday,i);return `<button class="day-btn ${day===state.date?'active':''}" data-action="select-day" data-date="${day}" aria-label="${day} ${weekday[parseDay(day).getDay()]}" aria-pressed="${day===state.date}"><span>${weekday[parseDay(day).getDay()]}</span><strong>${parseDay(day).getDate()}</strong></button>`}).join('')}</div><button class="outline-btn week-nav" data-action="home-week" data-offset="1">下一周${uiIcon('chevron-right')}</button><div class="date-extra"><input aria-label="选择日期" type="date" id="home-date" value="${state.date}"></div></div><div id="carryover-slot">${carryoverView()}</div>${quick}
-  <section class="panel"><div class="matrix-head spread"><div><h2>今日事项</h2><p>${humanDay(state.date)} 的事项与已到期工作</p></div><span class="matrix-total">${todays.filter(t=>t.status!=='已完成').length} 项待推进 · ${todays.filter(t=>t.status==='已完成').length} 项已完成</span></div><div class="matrix">${qdefs.map(([q,title,desc])=>`<div class="quadrant" data-q="${q}"><div class="quad-head"><div class="quad-label"><span class="quad-dot"></span>${title}</div><span class="quad-count">${known.filter(t=>String(t.important)+String(t.urgent)===q).length}</span><button type="button" class="text-btn quadrant-add" data-action="quadrant-add" data-q="${q}" title="添加${title}事项" aria-label="添加${title}事项">${uiIcon("plus")}</button></div>${quadrantComposer(q,title)}<div class="task-list">${known.filter(t=>String(t.important)+String(t.urgent)===q).map(taskCard).join('')||`<div class="empty-sm">${desc}</div>`}</div></div>`).join('')}</div>
+  <section class="panel"><div class="matrix-head spread"><div><h2>今日事项</h2><p>${humanDay(state.date)} 的事项与已到期工作</p></div><span class="matrix-total">${todays.filter(t=>t.status!=='已完成').length} 项待推进 · ${todays.filter(t=>t.status==='已完成').length} 项已完成</span></div><div class="matrix">${qdefs.map(([q,title,desc,icon])=>`<div class="quadrant" data-q="${q}"><div class="quad-head"><div class="quad-label"><span class="quad-badge" aria-hidden="true">${uiIcon(icon)}</span><span>${title}</span></div><button type="button" class="text-btn quadrant-add" data-action="quadrant-add" data-q="${q}" title="添加${title}事项" aria-label="添加${title}事项">${uiIcon("plus")}</button></div>${quadrantComposer(q,title)}<div class="task-list">${known.filter(t=>String(t.important)+String(t.urgent)===q).map(taskCard).join('')||`<div class="empty-sm">${desc}</div>`}</div></div>`).join('')}</div>
   <div class="undecided"><div class="undecided-title">待判断 <span>${unknown.length}</span></div>${unknown.map(t=>`<div class="undecided-row ${t.status==='已完成'?'completed':''}"><div class="task-card-head"><input type="checkbox" aria-label="${t.status==='已完成'?'恢复':'完成'} ${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${t.status==='已完成'?'checked':''}><button class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button>${subtaskAddButton(t)}</div><div class="undecided-actions">${qdefs.map(([q,label])=>`<button class="priority-chip" data-action="classify-task" data-id="${t.id}" data-q="${q}">${label}</button>`).join('')}</div>${childrenView(t)}</div>`).join('')||'<span class="muted">所有事项都已归类。</span>'}</div></section></div>
   ${scratchView()}</div>`;
 }
@@ -284,7 +342,7 @@ function showModal(kind,data={}){
   if(kind==='task'){
     title=data.id?'编辑事项':data.is_interrupt?'记录临时插单':'新建事项';sub='先写清楚这件事。优先级、日期和项目都可以稍后补充。';
     const q=data.important===null||data.important===undefined||data.urgent===null||data.urgent===undefined?'?':String(data.important)+String(data.urgent);
-    fields=`<div class="field full"><label>事项名称 *</label><input name="title" type="text" value="${attr(data.title||'')}" required autofocus placeholder="例如：确认需求评审结论"></div><div class="field full"><label>补充说明 / 当前进度</label>${rte('task-details',data.details_html||richFromText(data.details),'做到哪里、下一步是什么，可粘贴图片',true)}</div><div class="field"><label>关联项目</label><select name="project_id">${selectProjects(data.project_id||'')}</select></div><div class="field"><label>关联目标</label><select name="goal_id"><option value="">不关联目标</option>${state.data.goals.filter(g=>g.status!=='已取消').map(g=>`<option value="${g.id}" ${g.id===data.goal_id?'selected':''}>${g.period_kind==='月'?'月':'周'} · ${esc(g.title)}</option>`).join('')}</select></div><div class="field"><label>重要与紧急</label><select name="quadrant"><option value="?" ${q==='?'?'selected':''}>待判断</option><option value="11" ${q==='11'?'selected':''}>重要紧急</option><option value="10" ${q==='10'?'selected':''}>重要不紧急</option><option value="01" ${q==='01'?'selected':''}>不重要紧急</option><option value="00" ${q==='00'?'selected':''}>不重要不紧急</option></select></div><div class="field"><label>状态</label><select name="status">${['待安排','已安排','进行中','等待反馈','受阻','已完成','已取消'].map(s=>`<option value="${s}" ${s===(data.status||'待安排')?'selected':''}>${s}</option>`).join('')}</select></div><div class="field"><label>计划日期</label><input name="planned_date" type="date" value="${attr(data.planned_date||state.date)}"></div><div class="field"><label>真实截止日期</label><input name="due_date" type="date" value="${attr(data.due_date||'')}"></div><div class="field"><label>下次跟进日期</label><input name="followup_date" type="date" value="${attr(data.followup_date||'')}"></div><label class="checkbox-row full"><input type="checkbox" name="is_interrupt" ${data.is_interrupt?'checked':''}> 这是临时插入的工作</label>`;
+    fields=`<div class="field full"><label>事项名称 *</label><input name="title" type="text" value="${attr(data.title||'')}" required autofocus placeholder="例如：确认需求评审结论"></div><div class="field full"><label>补充说明 / 当前进度</label>${rte('task-details',data.details_html||richFromText(data.details),'做到哪里、下一步是什么，可粘贴图片',true)}</div><div class="field"><label>关联项目</label><select name="project_id">${selectProjects(data.project_id||'')}</select></div><div class="field"><label>关联目标</label><select name="goal_id"><option value="">不关联目标</option>${state.data.goals.filter(g=>g.status!=='已取消').map(g=>`<option value="${g.id}" ${g.id===data.goal_id?'selected':''}>${g.period_kind==='月'?'月':'周'} · ${esc(g.title)}</option>`).join('')}</select></div><div class="field"><label>重要与紧急</label><select name="quadrant"><option value="?" ${q==='?'?'selected':''}>待判断</option><option value="11" ${q==='11'?'selected':''}>紧急且重要</option><option value="10" ${q==='10'?'selected':''}>不紧急但重要</option><option value="01" ${q==='01'?'selected':''}>紧急但不重要</option><option value="00" ${q==='00'?'selected':''}>不紧急不重要</option></select></div><div class="field"><label>状态</label><select name="status">${['待安排','已安排','进行中','等待反馈','受阻','已完成','已取消'].map(s=>`<option value="${s}" ${s===(data.status||'待安排')?'selected':''}>${s}</option>`).join('')}</select></div><div class="field"><label>计划日期</label><input name="planned_date" type="date" value="${attr(data.planned_date||state.date)}"></div><div class="field"><label>真实截止日期</label><input name="due_date" type="date" value="${attr(data.due_date||'')}"></div><div class="field"><label>下次跟进日期</label><input name="followup_date" type="date" value="${attr(data.followup_date||'')}"></div><label class="checkbox-row full"><input type="checkbox" name="is_interrupt" ${data.is_interrupt?'checked':''}> 这是临时插入的工作</label>`;
   }else if(kind==='goal'){
     title=data.id?`编辑${data.period_kind==='月'?'本月':'本周'}目标`:`添加${data.period_kind==='月'?'本月':'本周'}目标`;sub='写清楚要达成的结果，详细事项可以随后关联。';fields=`<div class="field full"><label>目标名称 *</label><input name="title" required autofocus value="${attr(data.title||'')}" placeholder="例如：完成需求方案评审"></div><div class="field full"><label>所属项目</label><select name="project_id">${selectProjects(data.project_id||'')}</select></div>`;
     if(!data.id&&data.period_kind!=='月'&&data.week_start){title=data.week_start===weekOf(localDate(new Date()))?'添加本周目标':'添加周目标';sub=`目标所属周：${data.week_start} 至 ${addDays(data.week_start,6)}。写清楚要达成的结果。`}
@@ -366,7 +424,7 @@ async function saveQuick(form){
   try{
   const project_id=document.getElementById('quick-project')?.value||'',q=state.quickQuadrant;state.quickProjectId=project_id;
   await api('/api/tasks',{method:'POST',body:{title,project_id,goal_id:state.quickGoalId||'',planned_date:state.date,is_interrupt:state.quickInterrupt,important:q==='?'?null:Number(q[0]),urgent:q==='?'?null:Number(q[1])}});
-  state.quickGoalId='';state.quickDraft='';state.quickQuadrant='?';state.quickInterrupt=false;await load();document.getElementById('quick-title')?.focus();toast('今日事项已添加');
+  state.quickGoalId='';state.quickDraft='';state.quickQuadrant='?';state.quickInterrupt=false;await load();document.getElementById('quick-title')?.focus();toast(state.date===localDate(new Date())?'今日事项已添加':`已添加到 ${humanDay(state.date)}`);
   }finally{delete form.dataset.saving}
 }
 
@@ -409,6 +467,7 @@ async function handle(action,el){
   if(action==='legacy-edit-record-task'){const t=state.data.tasks.find(x=>x.id===el.dataset.id);if(!t)throw new Error('事项已更新，请刷新页面');const row=el.closest('.daily-task');row.classList.add('editing');row.querySelector('.daily-task-content').innerHTML=`<form class="daily-task-edit" data-id="${attr(t.id)}"><input name="title" aria-label="事项名称" required value="${attr(t.title)}"><textarea name="details" aria-label="事项说明" rows="2" placeholder="补充说明或进度（可选）">${esc(t.details||'')}</textarea><div class="daily-task-edit-actions"><button type="submit" class="primary-btn">保存</button><button type="button" class="text-btn" data-action="cancel-record-edit">取消</button><button type="button" class="text-btn" data-action="edit-task" data-id="${attr(t.id)}">更多设置</button></div></form>`;row.querySelector('[name=title]').focus();return}
   if(action==='cancel-record-edit')return render();
   if(action==='delete-task'){const t=state.data.tasks.find(x=>x.id===el.dataset.id);if(!t)throw new Error('事项已更新，请刷新页面');return showModal('delete-task',t)}
+  if(action==='delete-quadrant-task')return mutate('/api/tasks/'+encodeURIComponent(el.dataset.id),undefined,'DELETE','事项已删除');
   if(action==='toggle-record-task'){const t=state.data.tasks.find(x=>x.id===el.dataset.id);if(!t)throw new Error('事项已更新，请刷新页面');const done=el.checked;return mutate('/api/tasks/'+t.id,{status:done?'已完成':t.planned_date?'已安排':'待安排'},'PATCH',done?'事项已完成':'已恢复为未完成')}
   if(action==='complete-task')return mutate('/api/tasks/'+el.dataset.id,{status:'已完成'},'PATCH','事项已完成');
   if(action==='save-home-log'){const body=document.getElementById('home-log-body').value;const project_id=document.getElementById('home-log-project').value;const result=await api('/api/logs',{method:'POST',body:{body,project_id,event_date:state.date}});state.homeLogDraft='';await load();toast('记录已保存');return result}
@@ -448,6 +507,7 @@ async function handle(action,el){
 document.addEventListener('click',async event=>{
   const pageButton=event.target.closest('[data-page]');if(pageButton){if(pageButton.dataset.page==='reports'&&!reportDirty()){state.manualReport=null;state.report=null;state.reportEditing=false;state.reportDraft=null}if(pageButton.dataset.page==='projects'){state.projectTab='档案'}if(pageButton.dataset.projectTab)state.projectTab=pageButton.dataset.projectTab;page(pageButton.dataset.page);return}
   const actionButton=event.target.closest('[data-action]');if(!actionButton||actionButton.disabled)return;
+  if(actionButton.closest('#workbench-action-menu'))closeActionMenu();
   const waiting=['confirm-carryover','ignore-carryover','toggle-goal','classify-task','save-home-log','save-dossier','generate-week','generate-month','save-report','activate-model','disable-model','test-model','detect-ollama','save-settings','backup','pick-folder','browse-folder'].includes(actionButton.dataset.action);
   if(waiting)setButtonBusy(actionButton,true);
   try{await handle(actionButton.dataset.action,actionButton)}catch(e){if(actionButton.dataset.action==='toggle-record-task')actionButton.checked=!actionButton.checked;toast(e.message||'操作失败',true)}finally{if(waiting)setButtonBusy(actionButton,false)}

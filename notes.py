@@ -5,6 +5,7 @@ import hashlib
 import base64
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,7 @@ MAX_IMAGE = 8 * 1024 * 1024
 LOCK = core.LOCK
 WINDOWS_DEVICE = re.compile(r'(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)', re.I)
 IMAGE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-               '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp'}
+               '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml'}
 TEXT_TYPES = {'.txt', '.log', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.ini', '.toml',
               '.html', '.htm', '.css', '.js', '.py', '.sql', '.ps1', '.sh', '.rst'}
 DOCUMENT_TYPES = {'.docx', '.pptx', '.xlsx', '.xls', '.pdf'}
@@ -121,9 +122,10 @@ def join_rel(rel, name):
     return f'{rel}/{name}' if rel else name
 
 
-def valid_name(value):
+def valid_name(value, *, allow_hidden=False):
     name = str(value or '').strip()
-    if (not name or len(name) > 180 or name.endswith('.') or name.startswith('.')
+    if (not name or len(name) > 180 or name.endswith('.') or name.startswith('.worknotes-')
+            or (not allow_hidden and name.startswith('.'))
             or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
             or WINDOWS_DEVICE.match(name)):
         raise ValueError('名称无效，请输入不含路径或系统保留字符的名称')
@@ -403,7 +405,7 @@ def create(data):
 
 def mkdir(data):
     root_id, rel = data['root'], data['rel']
-    if not root_id.startswith('disk:'):
+    if root_id != INBOX and not root_id.startswith('disk:'):
         raise ValueError('请在文件树选择本机目录')
     base = folder(root_id, rel)
     path = at(base, valid_name(data.get('name')))
@@ -426,7 +428,7 @@ def rename_folder(data):
     source = folder(root_id, rel)
     if source in (inbox(), core.DATA, core.HERE) or any(source in path.parents for path in (inbox(), core.HERE)):
         raise ValueError('不能重命名正在使用的程序或数据目录')
-    target = at(source.parent, valid_name(data.get('name')))
+    target = at(source.parent, valid_name(data.get('name'), allow_hidden=True))
     new_rel = join_rel(parent_rel(rel), target.name) if rel else ''
     if str(source) == str(target):
         return {'root': root_id, 'rel': rel}
@@ -503,6 +505,81 @@ def delete(data):
     return {'deleted': True}
 
 
+def file_snapshot(path):
+    info = path.stat()
+    return ':'.join(str(value) for value in (
+        info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+
+
+def inspect_file(data):
+    path = local_file_path(data['root'], data['rel'])
+    if core.DATA in path.parents and inbox() not in path.parents:
+        raise ValueError('工作笔记内部数据文件不能在文件树中修改')
+    if (core.HERE / 'installed.marker').is_file() and core.HERE.parent in path.parents:
+        raise ValueError('工作笔记程序文件不能在文件树中修改')
+    return path, file_snapshot(path)
+
+
+def file_version(data):
+    path, snapshot = inspect_file(data)
+    return {'path': str(path), 'name': path.name, 'snapshot': snapshot}
+
+
+def checked_file(data):
+    path, snapshot = inspect_file(data)
+    if snapshot != data.get('snapshot'):
+        raise ValueError('文件已变化，请刷新后重试')
+    if path.suffix.lower() == '.md' and data.get('revision'):
+        checked_bytes(path, data['revision'])
+    return path
+
+
+def rename_local_file(data):
+    source = checked_file(data)
+    name = valid_name(data.get('name'), allow_hidden=True)
+    if source.suffix and not Path(name).suffix:
+        name += source.suffix
+    if source.suffix.lower() == '.md' and Path(name).suffix.lower() != '.md':
+        raise ValueError('重命名 Markdown 笔记时请保留 .md 扩展名')
+    target = at(source.parent, name)
+    root, rel = data['root'], data['rel']
+    new_rel = join_rel(parent_rel(rel), target.name)
+    if str(source) == str(target):
+        return {'root': root, 'rel': rel}
+    if target.exists() and source != target:
+        raise FileExistsError()
+    old_ref, new_ref = metadata_ref(root, rel), metadata_ref(root, new_rel)
+    # Windows rename refuses to replace the destination. On POSIX, create an exclusive
+    # link first so a file created concurrently under the new name is preserved.
+    if os.name == 'nt':
+        source.rename(target)
+    else:
+        os.link(source, target)
+        try:
+            source.unlink()
+        except OSError:
+            target.unlink()
+            raise
+    try:
+        with core.db() as con:
+            con.execute('UPDATE scratch_notes SET note_root=?,note_rel=? WHERE note_root=? AND note_rel=?',
+                        (*new_ref, *old_ref))
+    except Exception:
+        if not source.exists():
+            target.rename(source)
+        raise
+    return {'root': root, 'rel': new_rel}
+
+
+def delete_local_file(data):
+    path = checked_file(data)
+    path.unlink()
+    with core.db() as con:
+        con.execute('DELETE FROM scratch_notes WHERE note_root=? AND note_rel=?',
+                    metadata_ref(data['root'], data['rel']))
+    return {'deleted': True}
+
+
 def to_task(data):
     current = note(data)
     root_id, rel = current['root'], current['rel']
@@ -550,42 +627,45 @@ def image(data):
     return read_bytes(candidate, MAX_IMAGE), IMAGE_TYPES[candidate.suffix.lower()]
 
 
-def explorer_item(root_id, rel, path, kind, *, hidden=False):
+def explorer_item(root_id, rel, path, kind, *, hidden=False, system_hidden=False):
     return {'root': root_id, 'rel': rel, 'path': str(path), 'name': path.name or str(path),
-            'kind': kind, 'hidden': hidden, 'editable': kind == 'file' and path.suffix.lower() == '.md'}
+            'kind': kind, 'hidden': hidden, 'system_hidden': system_hidden,
+            'editable': kind == 'file' and path.suffix.lower() == '.md'}
+
+
+def hidden_on_disk(path):
+    return path.name.startswith('.') or bool(
+        getattr(path.stat(), 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_HIDDEN)
 
 
 def explorer(data):
     root_id, rel = data.get('root'), data.get('rel', '')
     if not root_id:
-        managed = [{**item, 'kind': 'file', 'editable': True} for item in list_files({'root': INBOX, 'rel': ''})]
-        return managed + [explorer_item(key, '', path, 'folder') for key, path in local_volumes().items()]
-    if not root_id.startswith('disk:'):
+        managed = {**explorer_item(INBOX, '', inbox(), 'folder'), 'name': '随手记录', 'fixed': True}
+        return [managed] + [explorer_item(key, '', path, 'folder') for key, path in local_volumes().items()]
+    if root_id != INBOX and not root_id.startswith('disk:'):
         raise ValueError('请选择一个本机磁盘')
     root = root_path(root_id)
     path = directory(at(root, rel)) if data.get('show_hidden') else folder(root_id, rel)
     hidden = {row['rel'] for row in core.rows('SELECT rel FROM note_hidden WHERE root_id=?', (root_id,))}
     result = []
+    show_hidden = bool(data.get('show_hidden'))
     try:
         for item in path.iterdir():
             try:
                 if item.is_symlink() or item.is_junction() or item.name.startswith('.worknotes-'):
                     continue
-                key = join_rel(rel, item.name)
-                if item == inbox():
-                    # Home captures are already visible at the top of the tree. Expose
-                    # any legacy subfolders in their physical parent without an inbox row.
-                    for nested in item.iterdir():
-                        nested_key = join_rel(key, nested.name)
-                        if (nested.is_dir() and not nested.is_symlink() and not nested.is_junction()
-                                and (data.get('show_hidden') or nested_key not in hidden)):
-                            result.append(explorer_item(root_id, nested_key, nested, 'folder',
-                                                        hidden=nested_key in hidden))
+                system_hidden = hidden_on_disk(item)
+                if system_hidden and not show_hidden:
                     continue
-                if item.is_dir() and (data.get('show_hidden') or key not in hidden):
-                    result.append(explorer_item(root_id, key, item, 'folder', hidden=key in hidden))
+                if item == inbox():
+                    continue
+                key = join_rel(rel, item.name)
+                if item.is_dir() and (show_hidden or key not in hidden):
+                    result.append(explorer_item(root_id, key, item, 'folder', hidden=key in hidden,
+                                                system_hidden=system_hidden))
                 elif item.is_file():
-                    result.append(explorer_item(root_id, key, item, 'file'))
+                    result.append(explorer_item(root_id, key, item, 'file', system_hidden=system_hidden))
             except OSError:
                 continue
     except PermissionError as exc:
@@ -595,7 +675,7 @@ def explorer(data):
 
 def hide_folder(data):
     root_id, rel = data['root'], data['rel']
-    if not root_id.startswith('disk:') or not rel:
+    if not rel or (root_id != INBOX and not root_id.startswith('disk:')):
         raise ValueError('请选择磁盘内的一个文件夹')
     directory(at(root_path(root_id), rel))
     with core.db() as con:
@@ -647,9 +727,11 @@ def local_view(data):
 
 
 def show_in_folder(data):
-    path = local_file_path(data['root'], data['rel'])
+    path = at(root_path(data['root']), data['rel'])
+    if not path.is_file() and not path.is_dir():
+        raise FileNotFoundError('文件或文件夹已不存在')
     if os.name == 'nt':
-        subprocess.Popen(['explorer.exe', '/select,' + str(path)])
+        subprocess.Popen(['explorer.exe', str(path) if path == path.parent else '/select,' + str(path)])
     elif sys.platform == 'darwin':
         subprocess.Popen(['open', '-R', str(path)])
     else:
@@ -662,6 +744,7 @@ ROUTES = {'read': note, 'save': save, 'new': create,
           'move': move, 'delete': delete, 'capture': capture, 'task': to_task,
           'home': lambda _data: home_notes(), 'retry-import': lambda _data: recover(),
           'explorer': explorer, 'view': local_view, 'hide-folder': hide_folder,
+          'file-version': file_version, 'rename-file': rename_local_file, 'delete-file': delete_local_file,
           'show-in-folder': show_in_folder}
 
 

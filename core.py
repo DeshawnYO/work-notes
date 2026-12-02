@@ -405,6 +405,10 @@ def create_task(data: dict, *, connection=None):
     with db(connection) as con:
         con.execute("INSERT INTO tasks(id,title,details,project_id,goal_id,important,urgent,status,planned_date,due_date,followup_date,is_interrupt,created_at,updated_at,completed_at,details_html) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (tid, values["title"], values.get("details") or "", values.get("project_id"), values.get("goal_id"), values.get("important"), values.get("urgent"), values.get("status") or ("已安排" if values.get("planned_date") else "待安排"), values.get("planned_date"), values.get("due_date"), values.get("followup_date"), values.get("is_interrupt", 0), stamp, stamp, stamp if values.get("status") == "已完成" else None, values.get('details_html','')))
+        if values.get("planned_date") and values["planned_date"] < today():
+            con.execute("""INSERT INTO task_carryover_ignored VALUES(?,?,?)
+                ON CONFLICT(task_id) DO UPDATE SET source_date=excluded.source_date,ignored_at=excluded.ignored_at""",
+                        (tid, values["planned_date"], stamp))
         record_event("task", tid, "创建", values, connection=con)
     return one("SELECT * FROM tasks WHERE id=?", (tid,), connection=connection)
 
@@ -425,6 +429,10 @@ def update_task(tid: str, data: dict):
         if values.get('status') == '已完成' and con.execute('SELECT id FROM subtasks WHERE task_id=? AND completed=0 LIMIT 1',(tid,)).fetchone():
             raise ValueError('还有未完成的子事项，请先完成子事项再确认父事项')
         con.execute("UPDATE tasks SET " + ",".join(f"{k}=?" for k in values) + " WHERE id=?", tuple(values.values()) + (tid,))
+        if values.get("planned_date") and values["planned_date"] < today() and values["planned_date"] != old.get("planned_date"):
+            con.execute("""INSERT INTO task_carryover_ignored VALUES(?,?,?)
+                ON CONFLICT(task_id) DO UPDATE SET source_date=excluded.source_date,ignored_at=excluded.ignored_at""",
+                        (tid, values["planned_date"], values["updated_at"]))
     record_event("task", tid, "更新", {"before": {k: old.get(k) for k in values}, "after": values})
     return one("SELECT * FROM tasks WHERE id=?", (tid,))
 
@@ -525,12 +533,13 @@ def acknowledge_task_reminder(data):
 
 
 def delete_task(tid: str):
-    old = one("SELECT * FROM tasks WHERE id=?", (tid,))
-    if not old:
-        raise FileNotFoundError("事项不存在")
     with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        old = one("SELECT * FROM tasks WHERE id=?", (tid,), connection=con)
+        if not old:
+            raise FileNotFoundError("事项不存在")
         con.execute("DELETE FROM tasks WHERE id=?", (tid,))
-    record_event("task", tid, "删除", old)
+        record_event("task", tid, "删除", old, connection=con)
     return {"deleted": True, "id": tid}
 
 

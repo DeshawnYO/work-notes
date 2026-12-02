@@ -119,6 +119,11 @@ dialog::backdrop{background:#1B1B1838}
 #toast.error{background:var(--danger)}
 #toast>.ui-icon{width:16px;height:16px;flex:none}
 #toast>span{min-width:0;overflow-wrap:anywhere}
+.workbench-action-menu{position:fixed;z-index:45;min-width:156px;padding:4px;border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 30px #0002;background:var(--surface-solid,var(--surface))}
+.workbench-action-menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:6px 9px;border:0;border-radius:5px;background:transparent;color:var(--ink);white-space:nowrap}
+.workbench-action-menu button.danger-text{color:var(--danger)}
+.workbench-action-menu button:not(:disabled):is(:hover,:focus-visible){background:var(--hover-bg,var(--soft))}
+.workbench-action-menu .ui-icon{width:14px;height:14px;flex:none}
 /* 文件夹选择器 */
 .folder-browser{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:12px;margin-top:8px}
 .folder-browser-head{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:8px}

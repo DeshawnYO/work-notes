@@ -20,7 +20,10 @@ ENDPOINT = Path(os.environ.get('PERSONAL_WORKBENCH_MCP_ENDPOINT') or
                 core.DATA / '.worknotes-mcp.json').resolve()
 QUADRANTS = {
     '重要紧急': (1, 1), '重要不紧急': (1, 0),
-    '不重要紧急': (0, 1), '不重要不紧急': (0, 0), '待判断': (None, None),
+    '不重要紧急': (0, 1), '不重要不紧急': (0, 0),
+    '紧急且重要': (1, 1), '不紧急但重要': (1, 0),
+    '紧急但不重要': (0, 1), '不紧急不重要': (0, 0),
+    '待判断': (None, None),
 }
 TASK_FIELDS = ('id', 'title', 'details', 'project_id', 'goal_id', 'status', 'planned_date',
                'due_date', 'followup_date', 'is_interrupt', 'created_at', 'updated_at', 'completed_at')

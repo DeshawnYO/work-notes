@@ -17,6 +17,7 @@ Required Notice: Copyright (c) 2026 DeshawnYO and Work Notes contributors.
 | pypdf 6.10.0 | `vendor/pypdf/`；BSD-3-Clause 原文见 `vendor/pypdf-6.10.0.dist-info/licenses/LICENSE`，保留元数据 |
 | scaffold-master 前端设计 | Copyright (c) 2026 wbr664393425-lgtm；基于 commit `577079e9a347555fadddd3865fc0bbcdb00d9fb4` 的 Pearl Glass 令牌、材质、组件与动效适配；MIT 原文见 `static/licenses/scaffold-master-MIT.txt`；来源 https://github.com/wbr664393425-lgtm/scaffold-master |
 | GSAP 3.15.0 | `static/gsap.min.js` 本地加载，保留文件头；独立许可见 `static/licenses/GSAP-LICENSE.txt`，不属于上述 MIT 许可或本项目非商业许可 |
+| 随手记录离线渲染依赖 | `static/note-vendor/` 包含 Mermaid 11.17.2、markdown-it 14.3.3、DOMPurify 3.4.17、MathJax 3.2.2、markdown-it-footnote 4.0.0、markdown-it-deflist 3.0.0 和 markdown-it-dollarmath 0.5.0 的官方 npm 浏览器发行文件。对应许可原文见 `static/licenses/` |
 | Inno Setup 简体中文翻译 | `packaging/windows/ChineseSimplified.isl`；MIT 原文见 `packaging/windows/ChineseSimplified.LICENSE`，保留文件中的作者说明 |
 | Python 文档处理依赖 | `requirements.txt`；各包遵循自带许可，仓库不含其运行时副本 |
 | Windows 构建工具与运行环境 | Python、WebView2、Inno Setup 等由构建者取得；分发安装包时核对并附带适用许可 |

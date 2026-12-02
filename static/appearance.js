@@ -1,7 +1,7 @@
 /* Local appearance bootstrap. Runs before CSS to prevent a light flash. */
 (() => {
   const key = 'work-notes-appearance';
-  const themes = ['light', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'];
+  const themes = ['tahoe', 'prism', 'celadon', 'light', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'];
   const defaults = { theme: 'light', density: 'regular', motion: 'full' };
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch {}

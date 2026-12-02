@@ -58,6 +58,7 @@ Name: "{userprograms}\工作笔记"; Filename: "{app}\工作笔记.exe"; IconFil
 
 [Run]
 Filename: "{app}\工作笔记.exe"; Description: "打开工作笔记并选择数据存储位置"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\工作笔记.exe"; Parameters: "--wait"; Flags: nowait skipifnotsilent
 
 [Code]
 function NeedsWebView2: Boolean;

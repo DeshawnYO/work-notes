@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,7 @@ internal static class Program {
     internal static string Backend = Path.Combine(Root,"backend");
     internal static string ConfigRoot;
     internal static EventWaitHandle WakeSignal;
+    internal static string PendingUpdateInstaller = null;
     internal static Dictionary<string,string> Flags = new Dictionary<string,string>();
     internal static string Quote(string value) { int tails=value.Length-value.TrimEnd('\\').Length;return "\"" + value.Substring(0,value.Length-tails).Replace("\"","\\\"")+new string('\\',tails*2)+"\""; }
     internal static string Flag(string key,string fallback="") { return Flags.ContainsKey(key)?Flags[key]:fallback; }
@@ -103,6 +105,13 @@ internal static class Program {
                 MessageBox.Show("工作笔记未能打开："+ex.Message+"\n可查看："+Path.Combine(ConfigRoot,"startup-error.log"),"工作笔记",MessageBoxButtons.OK,MessageBoxIcon.Error);
             }
         }
+        if(!string.IsNullOrEmpty(PendingUpdateInstaller)&&File.Exists(PendingUpdateInstaller)) {
+            try {
+                Process.Start(new ProcessStartInfo(PendingUpdateInstaller,"/SILENT /CLOSEAPPLICATIONS /NORESTART"){UseShellExecute=true});
+            } catch(Exception ex) {
+                MessageBox.Show("无法启动更新安装包："+ex.Message+"\n请手动运行："+PendingUpdateInstaller,"工作笔记",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            }
+        }
     }
 }
 
@@ -179,6 +188,8 @@ internal class NotebookForm:Form {
     protected override void WndProc(ref Message message){if(message.Msg==Native.ShowMessage)ShowNotebook();base.WndProc(ref message);}
     void PublishWindowState(){if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsJson("{\"type\":\"window-state\",\"maximized\":"+(WindowState==FormWindowState.Maximized?"true":"false")+"}");}
     void ToggleMaximize(){MaximizedBounds=Screen.FromControl(this).WorkingArea;WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;PublishWindowState();}
+    bool printingNote;
+    bool applyingUpdate;
     void WindowCommand(object sender,CoreWebView2WebMessageReceivedEventArgs e){
         // Only the exact local application origin may operate this native window.
         Uri source;if(!Uri.TryCreate(e.Source,UriKind.Absolute,out source)||source.GetLeftPart(UriPartial.Authority)!=url)return;
@@ -186,10 +197,99 @@ internal class NotebookForm:Form {
         if(command=="minimize")WindowState=FormWindowState.Minimized;
         else if(command=="maximize")ToggleMaximize();
         else if(command=="close")Close(); // Existing close-to-tray behavior preserves live drafts.
+        else if(command=="apply-update"){BeginInvoke((Action)(()=>ApplyDownloadedUpdate()));}
+        else if(command!=null&&command.StartsWith("notes-pdf:",StringComparison.Ordinal)){
+            string title=command.Substring("notes-pdf:".Length);
+            BeginInvoke((Action)(()=>PrintNotePdf(title)));
+        }
         else if(command=="drag"){Native.ReleaseCapture();Native.SendMessage(Handle,0xA1,new IntPtr(2),IntPtr.Zero);}
         else if(command!=null&&command.StartsWith("resize-")&&WindowState!=FormWindowState.Maximized){
             var edges=new Dictionary<string,int>{{"w",10},{"e",11},{"n",12},{"nw",13},{"ne",14},{"s",15},{"sw",16},{"se",17}};
             int hit;if(edges.TryGetValue(command.Substring(7),out hit)){Native.ReleaseCapture();Native.SendMessage(Handle,0xA1,new IntPtr(hit),IntPtr.Zero);}
+        }
+    }
+    void PublishUpdateResult(bool ok,string message){
+        if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsJson(
+            Program.Json.Serialize(new {type="apply-update-result",ok=ok,message=message}));
+    }
+    static string ComputeSha256Hex(string filePath){
+        using(var sha=SHA256.Create())
+        using(var stream=File.OpenRead(filePath)){
+            byte[] hash=sha.ComputeHash(stream);
+            var sb=new StringBuilder(hash.Length*2);
+            foreach(byte b in hash)sb.Append(b.ToString("x2"));
+            return sb.ToString();
+        }
+    }
+    async void ApplyDownloadedUpdate(){
+        if(applyingUpdate||exiting)return;
+        applyingUpdate=true;
+        try{
+            if(!await CanExit()){PublishUpdateResult(false,"请先保存未完成内容后再安装更新");return;}
+            var plan=Get("/api/update/install-plan");
+            if(!plan.ContainsKey("ready")||!Convert.ToBoolean(plan["ready"])){
+                PublishUpdateResult(false,plan.ContainsKey("error")?Convert.ToString(plan["error"]):"安装包尚未准备好");
+                return;
+            }
+            string rawPath=Convert.ToString(plan["path"]);
+            string expectedSha=Convert.ToString(plan["sha256"]).Trim().ToLowerInvariant();
+            string expectedDir=Path.GetFullPath(Path.Combine(Path.GetTempPath(),"WorkNotes-Updates")).TrimEnd(Path.DirectorySeparatorChar);
+            string fullPath=Path.GetFullPath(rawPath);
+            string actualDir=Path.GetDirectoryName(fullPath).TrimEnd(Path.DirectorySeparatorChar);
+            if(!actualDir.Equals(expectedDir,StringComparison.OrdinalIgnoreCase)||!fullPath.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!File.Exists(fullPath)){
+                PublishUpdateResult(false,"安装包路径校验未通过，请重新下载");
+                return;
+            }
+            if(expectedSha.Length!=64||!ComputeSha256Hex(fullPath).Equals(expectedSha,StringComparison.OrdinalIgnoreCase)){
+                PublishUpdateResult(false,"安装包完整性校验失败，已取消安装");
+                return;
+            }
+            Program.PendingUpdateInstaller=fullPath;
+            await ExitNotebook(true);
+        }catch(Exception ex){
+            Program.Trace("apply update: "+ex.GetType().Name);
+            PublishUpdateResult(false,"启动更新失败："+ex.Message);
+        }finally{
+            applyingUpdate=false;
+        }
+    }
+    async void PrintNotePdf(string title){
+        if(printingNote)return;
+        printingNote=true;
+        string message="PDF 导出失败，请检查本地导出目录。";
+        bool ok=false, created=false;
+        string path=null;
+        try{
+            if(await web.ExecuteScriptAsync("Boolean(document.querySelector('#notes-print-sheet'))")!="true")
+                throw new InvalidOperationException("打印内容未准备好");
+            foreach(char ch in Path.GetInvalidFileNameChars())title=title.Replace(ch,'_');
+            if(title.Length>110)title=title.Substring(0,110);
+            title=title.Trim().TrimEnd('.');
+            if(title.Length==0)title="随手记录";
+            string folder=Path.Combine(data,"exports");
+            Directory.CreateDirectory(folder);
+            path=Path.Combine(folder,title+".pdf");
+            if(File.Exists(path))path=Path.Combine(folder,title+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".pdf");
+            var settings=web.CoreWebView2.Environment.CreatePrintSettings();
+            settings.PageWidth=8.27;settings.PageHeight=11.69;
+            settings.MarginTop=settings.MarginBottom=settings.MarginLeft=settings.MarginRight=0.6;
+            settings.ShouldPrintBackgrounds=true;settings.ShouldPrintHeaderAndFooter=false;
+            using(var pdf=await web.CoreWebView2.PrintToPdfStreamAsync(settings)){
+                if(pdf==null)throw new IOException("打印组件没有返回内容");
+                using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                    created=true;
+                    await pdf.CopyToAsync(file);
+                }
+            }
+            ok=true;message="PDF 已导出到数据目录的 exports 文件夹";
+        }catch(Exception ex){
+            Program.Trace("note pdf: "+ex.GetType().Name);
+            if(created&&path!=null){try{File.Delete(path);}catch(IOException){}catch(UnauthorizedAccessException){}}
+            if(ex is NotImplementedException)message="当前 WebView2 不支持 PDF 导出";
+        }finally{
+            printingNote=false;
+            if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsJson(
+                Program.Json.Serialize(new {type="notes-pdf-result",ok=ok,message=message}));
         }
     }
     void ShowNotebook(){Program.Trace("show notebook");Show();WindowState=FormWindowState.Normal;Activate();}
@@ -238,6 +338,7 @@ internal class NotebookForm:Form {
     }
     async Task<bool> CanExit() {
         if(web.CoreWebView2==null)return true;
+        if(printingNote){MessageBox.Show(this,"PDF 正在导出，请等待完成。","工作笔记");return false;}
         string dirty=await web.ExecuteScriptAsync("Boolean(state.quickDraft||state.homeLogDraft||scratchDirty()||notesDirty()||N.saving||taskReminderDirty()||state.reportDraft!==null&&state.reportEditing||typeof dossierDirty==='function'&&dossierDirty()||typeof V22!=='undefined'&&(v22TemplateDirty()||V22.reportBusy)||typeof V25!=='undefined'&&(v25SettingsDirty()||V25.busy)||document.querySelector('.daily-task-edit')||document.querySelector('dialog[open]'))");
         if(dirty=="true"&&MessageBox.Show(this,"有尚未保存的输入。请先保存，或选择继续退出并放弃这些输入。","工作笔记",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return false;
         try{if(Convert.ToBoolean(Get("/api/desktop/busy")["busy"])){MessageBox.Show(this,"项目资料正在处理，请等待完成后再退出或切换数据。","工作笔记");return false;}}catch(WebException){if(backend!=null&&!backend.HasExited){MessageBox.Show(this,"本地服务暂时无法响应，请稍后再退出。","工作笔记");return false;}}

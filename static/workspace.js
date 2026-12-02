@@ -19,7 +19,7 @@ function quadrantComposer(q, title) {
     if(form.dataset.saving)return;
     const title=form.elements.title.value.trim();if(!title)return;
     form.dataset.saving='1';const button=form.querySelector('[type=submit]');setButtonBusy(button,true);
-    try{const q=form.dataset.q;await api('/api/tasks',{method:'POST',body:{title,project_id:form.elements.project_id.value,planned_date:state.date,important:Number(q[0]),urgent:Number(q[1])}});quadrantDrafts[q].title='';await load();document.getElementById('quadrant-title-'+q)?.focus();toast('事项已添加到当前象限')}
+    try{const q=form.dataset.q;await api('/api/tasks',{method:'POST',body:{title,project_id:form.elements.project_id.value,planned_date:state.date,important:Number(q[0]),urgent:Number(q[1])}});quadrantDrafts[q].title='';await load();document.getElementById('quadrant-title-'+q)?.focus();toast(state.date===localDate(new Date())?'事项已添加到当前象限':`已添加到 ${humanDay(state.date)}`)}
     catch(error){toast(error.message,true)}finally{delete form.dataset.saving;setButtonBusy(button,false)}
   });
   document.addEventListener('keydown',e=>{
@@ -53,6 +53,11 @@ function quadrantComposer(q, title) {
       document.body.append(grip);
     }
     document.querySelector('.pearl-topbar').addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.target.closest('button,a,input,select')) return;
+      if (event.detail === 2) sendWindow('maximize'); else sendWindow('drag');
+    });
+    document.querySelector('.sidebar')?.addEventListener('pointerdown', event => {
+      if (document.documentElement.dataset.theme !== 'prism') return;
       if (event.button !== 0 || event.target.closest('button,a,input,select')) return;
       if (event.detail === 2) sendWindow('maximize'); else sendWindow('drag');
     });

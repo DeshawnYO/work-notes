@@ -1,6 +1,7 @@
 /* V2.5: daily organization, explicit sidebar preference and quadrant movement. */
 const V25={organizationOpen:false,organization:null,organizationError:'',loading:false,run:null,filter:'',busy:false,settingsDraft:null,dragId:null,moving:false};
-const v25Settings=settingsView,v25Projects=projectsView,v25Handle=handleV2;
+const v25Settings=settingsView,v25Projects=projectsView,v25Handle=handleV2,v25Page=page;
+page=function(name,notesConfirmed){if(name==='projects'&&V25.organizationOpen)V25.organizationOpen=false;return v25Page(name,notesConfirmed)};
 function organizationConfig(){return V25.settingsDraft||state.data.auto_organize}
 function v25SettingsDirty(){const a=V25.settingsDraft,b=state.data?.auto_organize;return Boolean(a&&b&&(a.enabled!==b.enabled||String(a.archive_hour)!==String(b.archive_hour)||a.project_ids.join('|')!==b.project_ids.join('|')))}
 function organizationFields(){
