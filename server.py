@@ -41,6 +41,56 @@ APPEARANCE_OPTIONS = {
     'motion': ('full', 'reduced'),
 }
 
+FLOATING_BUTTON_IDS = ('task', 'note', 'requirement')
+FLOATING_ORIENTATIONS = ('horizontal', 'vertical')
+
+
+def floating_widget_settings(data=None):
+    """Preferences for the desktop global floating toolbar; stored in settings."""
+    try:
+        saved = json.loads(core.setting('floating_widget', '{}'))
+    except (TypeError, ValueError):
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+    raw_buttons = saved.get('buttons')
+    if isinstance(raw_buttons, list):
+        buttons = [b for b in FLOATING_BUTTON_IDS if b in raw_buttons]
+    else:
+        buttons = list(FLOATING_BUTTON_IDS)
+    if not buttons:
+        buttons = list(FLOATING_BUTTON_IDS)
+    current = {
+        'enabled': saved.get('enabled') if isinstance(saved.get('enabled'), bool) else True,
+        'buttons': buttons,
+        'orientation': saved.get('orientation') if saved.get('orientation') in FLOATING_ORIENTATIONS else 'horizontal',
+        'last_project_id': str(saved.get('last_project_id') or '')[:120],
+    }
+    if data is None:
+        return current
+    if not isinstance(data, dict) or not data or any(k not in current for k in data):
+        raise ValueError('悬浮窗设置字段无效')
+    merged = dict(current)
+    if 'enabled' in data:
+        if type(data['enabled']) is not bool:
+            raise ValueError('悬浮窗开关参数无效')
+        merged['enabled'] = data['enabled']
+    if 'buttons' in data:
+        if not isinstance(data['buttons'], list) or any(b not in FLOATING_BUTTON_IDS for b in data['buttons']):
+            raise ValueError('悬浮窗按钮选项无效')
+        chosen = [b for b in FLOATING_BUTTON_IDS if b in data['buttons']]
+        if not chosen:
+            raise ValueError('请至少保留 1 个展示按钮；如需隐藏整个组件请关闭悬浮窗总开关')
+        merged['buttons'] = chosen
+    if 'orientation' in data:
+        if data['orientation'] not in FLOATING_ORIENTATIONS:
+            raise ValueError('悬浮窗排列方向无效')
+        merged['orientation'] = data['orientation']
+    if 'last_project_id' in data:
+        merged['last_project_id'] = str(data['last_project_id'] or '').strip()[:120]
+    core.put_setting('floating_widget', json.dumps(merged, ensure_ascii=False))
+    return merged
+
 
 def appearance_settings(data=None):
     """Only presentation preferences; stored in the existing local settings table."""
@@ -102,10 +152,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'")
+        if not extra or "Content-Security-Policy" not in extra:
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'")
         if extra:
             for key, item in extra.items():
-                self.send_header(key, item)
+                if item is not None:
+                    self.send_header(key, item)
         self.end_headers()
         self.wfile.write(payload)
 
@@ -151,13 +203,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         path, query = self.get_query()
         try:
-            if path == "/":
-                page = (STATIC / "index.html").read_text(encoding="utf-8").replace("__SESSION_TOKEN__", TOKEN).replace("__PRODUCT_VERSION__", app_version.VERSION)
+            if path in ("/", "/floating"):
+                template = "index.html" if path == "/" else "floating.html"
+                page = (STATIC / template).read_text(encoding="utf-8").replace("__SESSION_TOKEN__", TOKEN).replace("__PRODUCT_VERSION__", app_version.VERSION)
                 page = page.replace('__APPEARANCE__', html.escape(json.dumps(appearance_settings()), quote=True))
                 return self.send_data(page, content_type="text/html; charset=utf-8")
             if path == '/app-icon.png':
                 return self.send_data((STATIC/'app-icon.png').read_bytes(),content_type='image/png')
-            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/note-markdown.js", "/task-reminders.js", "/agent-settings.js", "/app-updater.js", "/gsap.min.js", "/style.css"):
+            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/note-markdown.js", "/task-reminders.js", "/agent-settings.js", "/app-updater.js", "/floating-settings.js", "/floating.js", "/floating.css", "/gsap.min.js", "/style.css"):
                 mime = "text/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
                 return self.send_data((STATIC / path[1:]).read_bytes(), content_type=mime)
             if re.fullmatch(r'/note-vendor/[a-z-]+\.js', path):
@@ -166,6 +219,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data({"app": "personal-workbench", "version": 2, "product_version":app_version.VERSION, "schema_version":app_version.SCHEMA_VERSION, "revision": app_version.REVISION, "installation": str(core.HERE), "data_dir": str(core.DATA)})
             if path == '/api/appearance':
                 return self.send_data(appearance_settings())
+            if path == '/api/floating-widget':
+                return self.send_data({
+                    'settings': floating_widget_settings(),
+                    'appearance': appearance_settings(),
+                    'projects': core.rows("SELECT id,name,local_only FROM projects WHERE deleted_at IS NULL ORDER BY name"),
+                    'active_model': core.setting('active_model'),
+                    'models': core.model_list(),
+                    'today': core.today(),
+                })
+            if path == '/api/notes/pdf':
+                if not secrets.compare_digest(query.get('token', '').encode('utf-8'), TOKEN.encode('ascii')):
+                    return self.send_data({'error': '会话已失效，请刷新工作台'}, 403)
+                body, mime = notes.raw_pdf(query)
+                return self.send_data(body, content_type=mime, extra={
+                    'Content-Disposition': 'inline',
+                    'Content-Security-Policy': None,
+                })
             if path == '/api/notes/image':
                 if not secrets.compare_digest(query.get('token', '').encode('utf-8'), TOKEN.encode('ascii')):
                     return self.send_data({'error': '会话已失效，请刷新工作台'}, 403)
@@ -221,6 +291,7 @@ class Handler(BaseHTTPRequestHandler):
                           "scratch_pending":notes.migration_pending(),
                           "product_version":app_version.VERSION,
                           "mcp_access": mcp_tools.settings(), "desktop_startup": desktop_startup.settings(),
+                          "floating_widget": floating_widget_settings(),
                           "app_update": app_updater.public_status()}
                 return self.send_data(result)
             if path == '/api/templates':
@@ -484,6 +555,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(daily_organization.run())
             if path == '/api/appearance' and self.command == 'POST':
                 return self.send_data(appearance_settings(data))
+            if path == '/api/floating-widget' and self.command == 'POST':
+                return self.send_data(floating_widget_settings(data))
             if path == '/api/mcp/settings' and self.command == 'POST':
                 return self.send_data(mcp_tools.settings(data))
             if path == '/api/mcp/config' and self.command == 'POST':

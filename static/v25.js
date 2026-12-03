@@ -86,10 +86,10 @@ applySidebar();
 matchMedia('(max-width:1180px)').addEventListener('change',applySidebar);
 sidebarToggle.addEventListener('click',()=>{sidebarPreference=document.body.classList.contains('sidebar-collapsed')?'expanded':'collapsed';try{localStorage.setItem('work-notes-sidebar',sidebarPreference)}catch{}applySidebar()});
 
-function clearQuadrantDrag(){document.querySelectorAll('.quadrant.drag-over,.task-card.dragging').forEach(x=>x.classList.remove('drag-over','dragging'));V25.dragId=null}
+function clearQuadrantDrag(){document.querySelectorAll('.quadrant.drag-over,.task-card.dragging,.undecided-row.dragging').forEach(x=>x.classList.remove('drag-over','dragging'));V25.dragId=null}
 document.addEventListener('dragstart',event=>{
-  const card=event.target.closest('.task-card[data-task-id]');
-  if(!card||!card.closest('.quadrant')||V25.moving)return;
+  const card=event.target.closest('.task-card[data-task-id],.undecided-row[data-task-id]');
+  if(!card||(!card.closest('.quadrant')&&!card.closest('.undecided'))||V25.moving)return;
   if(event.target.closest('input,textarea,[contenteditable="true"]')){event.preventDefault();return}
   V25.dragId=card.dataset.taskId;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-work-notes-task',V25.dragId);card.classList.add('dragging');
 });

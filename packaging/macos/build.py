@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT))
 import app_version
 
 BACKEND = (
-    'ai_archive.py', 'app_version.py', 'core.py', 'daily_organization.py', 'data_storage.py',
-    'default_templates.py', 'macos_services.py', 'notes.py', 'note_export.py',
+    'ai_archive.py', 'app_updater.py', 'app_version.py', 'core.py', 'daily_organization.py', 'data_storage.py',
+    'default_templates.py', 'macos_services.py', 'notes.py', 'note_export.py', 'office_preview.py',
     'project_dossier.py', 'project_requirements.py',
     'report_generation.py', 'richtext.py', 'server.py', 'v22_services.py', 'v2_data.py',
     'workbench_v2.py', 'mcp_bridge.py', 'mcp_tools.py', 'desktop_startup.py',
@@ -28,7 +28,7 @@ BACKEND = (
 CONFIG = ('build.py', 'build.sh', 'desktop.py', 'README.md',
           'requirements.txt', 'work-notes.spec')
 WEB = (
-    'app-icon.png', 'app.js', 'appearance.js', 'gsap.min.js', 'index.html', 'notes.js', 'note-markdown.js', 'task-reminders.js',
+    'app-icon.png', 'app-updater.js', 'app.js', 'appearance.js', 'floating-settings.js', 'floating.css', 'floating.html', 'floating.js', 'gsap.min.js', 'index.html', 'notes.js', 'note-markdown.js', 'task-reminders.js',
     'pearl.js', 'report-jobs.js', 'style.css', 'v2.js', 'v22.js',
     'v23.js', 'v25.js', 'workspace.js', 'agent-settings.js',
 )

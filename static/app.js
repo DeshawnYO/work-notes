@@ -4,7 +4,7 @@ const modal = document.getElementById('modal');
 const modalContent = document.getElementById('modal-content');
 const toastBox = document.getElementById('toast');
 const initialPage = new URLSearchParams(location.search).get('page');
-const state = {data:null,page:initialPage==='tasks'?'inbox':['home','notes','inbox','projects','reports','settings'].includes(initialPage)?initialPage:'home',date:localDate(new Date()),project:null,projectTab:'档案',dir:'',file:null,fileData:null,archive:null,archiveJob:null,manualReport:null,report:null,reportEditing:false,reportDraft:null,homeLogDraft:'',homeLogProject:'',recordProject:'',recordMonth:monthOf(localDate(new Date())).slice(0,7),recordLogs:null,recordTasks:null,recordDay:null,modalKind:'',editing:null,quickKind:'task',quickInterrupt:false,archiveSection:0,dossierEdit:null,dossierJob:null,quickDraft:'',quickQuadrant:'?',quickGoalId:''};
+const state = {data:null,page:initialPage==='tasks'?'inbox':['home','notes','inbox','projects','reports','settings'].includes(initialPage)?initialPage:'home',date:localDate(new Date()),datePickerOpen:false,datePickerMonth:'',project:null,projectTab:'档案',dir:'',file:null,fileData:null,archive:null,archiveJob:null,manualReport:null,report:null,reportEditing:false,reportDraft:null,homeLogDraft:'',homeLogProject:'',recordProject:'',recordMonth:monthOf(localDate(new Date())).slice(0,7),recordLogs:null,recordTasks:null,recordDay:null,modalKind:'',editing:null,quickKind:'task',quickInterrupt:false,archiveSection:0,dossierEdit:null,dossierJob:null,quickDraft:'',quickQuadrant:'?',quickGoalId:''};
 let archivePollTimer=null;
 state.homeWeek=weekOf(state.date);state.carryoverDay=null;state.carryoverOpen=false;state.carryoverSelection=null;
 let pageEnterUntil=0;
@@ -117,8 +117,14 @@ function showActionMenu(label, items, opener, x, y) {
 }
 document.addEventListener('pointerdown',event=>{
   if(!event.target.closest('#workbench-action-menu'))closeActionMenu();
+  if(state.datePickerOpen&&!event.target.closest('.head-date-wrap')){state.datePickerOpen=false;render()}
 });
 document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&state.datePickerOpen){
+    event.preventDefault();state.datePickerOpen=false;render();
+    document.getElementById('home-date-trigger')?.focus({preventScroll:true});
+    return;
+  }
   const menu=document.getElementById('workbench-action-menu');
   if(!menu)return;
   if(event.key==='Escape'){
@@ -133,7 +139,7 @@ document.addEventListener('keydown',event=>{
   }
 });
 document.addEventListener('contextmenu',event=>{
-  const card=event.target.closest('.page-home .matrix .task-card[data-task-id]');
+  const card=event.target.closest('.page-home .matrix .task-card[data-task-id],.page-home .undecided .undecided-row[data-task-id]');
   if(!card)return;
   event.preventDefault();
   showActionMenu('事项操作',[{action:'delete-quadrant-task',label:'删除事项',icon:'trash',danger:true,
@@ -144,7 +150,7 @@ function setButtonBusy(button,busy){if(!button)return;button.disabled=busy;butto
 function decorateControls(root){
   const actions={'new-project':'plus','new-goal':'plus','new-month-goal':'plus','new-log':'plus','new-day-log':'plus','new-day-task':'plus','goal-task':'plus','edit-log':'edit','edit-goal':'edit','edit-record-task':'edit','edit-project':'info','edit-dossier':'edit','edit-report':'edit','delete-project':'trash','delete-task':'trash','save-home-log':'save','save-dossier':'save','save-report':'save','save-settings':'save','backup':'download','download-report':'download','download-report-docx':'download','export-record-month':'download','dossier-template':'template','dossier-material':'upload','retry-dossier':'refresh','reload-dossier':'refresh','generate-week':'spark','generate-month':'spark','new-model':'plus','test-model':'link','detect-ollama':'refresh','activate-model':'check','disable-model':'close','toggle-goal':'check','close-report':'back','cancel-report-edit':'close','cancel-dossier-edit':'close','close-modal':'close','discard-dossier':'back','discard-report':'back','pick-folder':'projects','browse-folder':'projects','choose-folder':'check','close-folder-browser':'close'};
   root.querySelectorAll('button').forEach(button=>{
-    if(button.querySelector('.ui-icon')||button.matches('.goal-title,.task-title,.daily-task-title,.project-choice,.record-day-card,.day-btn,.priority-chip,.dossier-tab'))return;
+    if(button.querySelector('.ui-icon')||button.matches('.goal-title,.task-title,.daily-task-title,.project-choice,.record-day-card,.day-btn,.priority-chip,.dossier-tab,.head-date,.date-pop-day,.date-pop-nav,.date-pop-today'))return;
     let name=actions[button.dataset.action];
     if(button.dataset.action==='record-month')name=Number(button.dataset.offset)<0?'chevron-left':'chevron-right';
     if(button.dataset.page)name='chevron-right';
@@ -172,7 +178,7 @@ async function api(url,options={}){
 async function load(){state.data=await api('/api/bootstrap');if(!state.project&&state.data.projects.length)state.project=state.data.projects[0].id;if(state.page==='inbox')await loadMonthRecords();else render();void refreshTaskReminders()}
 async function mutate(url,body,method='POST',message='已保存'){const result=await api(url,{method,body});await load();if(message)toast(message);return result}
 async function loadMonthRecords(){const month=state.recordMonth,project=state.recordProject;state.recordLogs=null;state.recordTasks=null;render();try{const result=await api('/api/logs/month?'+qs({month,project_id:project}));if(month!==state.recordMonth||project!==state.recordProject)return;state.recordLogs=result.logs;state.recordTasks=result.tasks||[];if(!state.recordDay||!state.recordDay.startsWith(month))state.recordDay=[...result.logs,...state.recordTasks].map(item=>item.event_date).sort().at(-1)||(month===localDate(new Date()).slice(0,7)?localDate(new Date()):month+'-01');render()}catch(e){state.recordLogs=[];state.recordTasks=[];render();toast(e.message||'读取工作日志失败',true)}}
-function selectHomeDate(day){if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||localDate(parseDay(day))!==day)return;state.date=day;state.homeWeek=weekOf(day);if(state.quickGoalId){const goal=state.data?.goals.find(g=>g.id===state.quickGoalId);if(goal&&goal.week_start!==(goal.period_kind==='月'?monthOf(day):weekOf(day)))state.quickGoalId=''}render()}
+function selectHomeDate(day){if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||localDate(parseDay(day))!==day)return;state.date=day;state.homeWeek=weekOf(day);state.datePickerOpen=false;state.datePickerMonth=day.slice(0,7);if(state.quickGoalId){const goal=state.data?.goals.find(g=>g.id===state.quickGoalId);if(goal&&goal.week_start!==(goal.period_kind==='月'?monthOf(day):weekOf(day)))state.quickGoalId=''}render()}
 function selectToday(){const today=localDate(new Date());state.date=today;state.homeWeek=weekOf(today);if(state.carryoverDay!==today){state.carryoverDay=today;state.carryoverOpen=false;state.carryoverSelection=null}if(state.recordMonth!==today.slice(0,7)){state.recordLogs=null;state.recordTasks=null}state.recordMonth=today.slice(0,7);state.recordDay=today;if(state.quickGoalId){const goal=state.data?.goals.find(g=>g.id===state.quickGoalId);if(goal&&goal.week_start!==(goal.period_kind==='月'?monthOf(today):weekOf(today)))state.quickGoalId=''}return today}
 async function refreshCurrentDay(resume=false){
   if(document.visibilityState==='hidden')return;
@@ -195,7 +201,7 @@ async function refreshCurrentDay(resume=false){
   return calendarRefreshPromise;
 }
 function resumeCurrentDay(){refreshCurrentDay(true)}
-function page(name, notesConfirmed=false){if(state.page==='notes'&&name!=='notes'&&!notesConfirmed&&(notesDirty()||N.saving)){void leaveNotes(name);return}if(dossierDirty()){showModal('unsaved-dossier',{nextPage:name});return}if(reportDirty()){showModal('unsaved-report',{nextPage:name});return}if(['home','inbox'].includes(name)){selectToday();calendarResumePending=false}state.page=name;clearTimeout(archivePollTimer);if(name==='projects'&&state.projectTab==='档案')state.archive=null;history.replaceState(null,'',name==='home'?'/':'/?page='+encodeURIComponent(name));render();if(name==='inbox')loadMonthRecords();if(name==='notes')void onNotesPage();if(name==='home')void refreshHomeNotes();void refreshTaskReminders();document.getElementById('page-scroll')?.scrollTo({top:0,behavior:'instant'});document.getElementById('page-scroll')?.focus({preventScroll:true})}
+function page(name, notesConfirmed=false){if(state.page==='notes'&&name!=='notes'&&!notesConfirmed&&(notesDirty()||N.saving)){void leaveNotes(name);return}if(dossierDirty()){showModal('unsaved-dossier',{nextPage:name});return}if(reportDirty()){showModal('unsaved-report',{nextPage:name});return}state.datePickerOpen=false;if(['home','inbox'].includes(name)){selectToday();calendarResumePending=false}state.page=name;clearTimeout(archivePollTimer);if(name==='projects'&&state.projectTab==='档案')state.archive=null;history.replaceState(null,'',name==='home'?'/':'/?page='+encodeURIComponent(name));render();if(name==='inbox')loadMonthRecords();if(name==='notes')void onNotesPage();if(name==='home')void refreshHomeNotes();void refreshTaskReminders();document.getElementById('page-scroll')?.scrollTo({top:0,behavior:'instant'});document.getElementById('page-scroll')?.focus({preventScroll:true})}
 function head(title,subtitle,actions=''){return `<div class="page-head"><div><div class="eyebrow">${new Date().getFullYear()} · 工作笔记 ${esc(state.data?.product_version||'2.3')}</div><h1>${title}</h1><p>${subtitle}</p></div><div class="head-actions">${actions}</div></div>`}
 function empty(title,description,button=''){return `<div class="empty-page"><svg class="empty-notebook" viewBox="0 0 100 90" aria-hidden="true" focusable="false"><path class="empty-page-shadow" d="M23 18h51v57H23Z"/><path d="M17 13h51v57H17Z"/><path d="M27 13v57M21 22h10M21 33h10M21 44h10M21 55h10M36 28h23M36 37h23M36 46h15M58 13v14l5-3 5 3V13"/><path class="empty-pencil" d="m65 62 14-31 6 3-14 31-6 4v-7Zm12-27 6 3"/></svg><strong>${title}</strong><span>${description}</span>${button}</div>`}
 function selectProjects(selected='',blank='不关联项目'){return `<option value="">${blank}</option>`+state.data.projects.map(p=>`<option value="${p.id}" ${selected===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
@@ -233,12 +239,39 @@ function renderPaper(markup){
 }
 function render(){if(!state.data)return;document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===state.page);if(b.closest('.sidebar')){if(b.dataset.page===state.page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}});renderPaper(({home:homeView,notes:notesView,inbox:inboxView,projects:projectsView,reports:reportsView,settings:settingsView}[state.page])())}
 
+function homeDatePopover(){
+  if(!state.datePickerOpen)return '';
+  const ym=state.datePickerMonth||state.date.slice(0,7);
+  const [y,m]=ym.split('-').map(Number);
+  const first=new Date(y,m-1,1);
+  const startOffset=(first.getDay()+6)%7;
+  const start=new Date(y,m-1,1-startOffset);
+  const today=localDate(new Date());
+  const cells=Array.from({length:42},(_,i)=>{
+    const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i);
+    const iso=localDate(d),inMonth=d.getMonth()===m-1;
+    return `<button type="button" class="date-pop-day ${inMonth?'':'is-outside'} ${iso===today?'is-today':''} ${iso===state.date?'is-selected':''}" data-action="select-day" data-date="${iso}" aria-label="${iso}" aria-pressed="${iso===state.date}">${d.getDate()}</button>`;
+  }).join('');
+  return `<div class="date-popover" id="home-date-popover" role="dialog" aria-label="选择工作日期">
+    <div class="date-pop-head">
+      <button type="button" class="date-pop-nav" data-action="datepicker-month" data-offset="-1" aria-label="上一个月">${uiIcon('chevron-left')}</button>
+      <strong>${y}年 ${m}月</strong>
+      <button type="button" class="date-pop-nav" data-action="datepicker-month" data-offset="1" aria-label="下一个月">${uiIcon('chevron-right')}</button>
+      <button type="button" class="date-pop-today" data-action="datepicker-today">今天</button>
+    </div>
+    <div class="date-pop-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+    <div class="date-pop-grid">${cells}</div>
+  </div>`;
+}
+function taskPills(t){
+  return [t.project_id?`<span class="pill project">${esc(projectName(t.project_id))}</span>`:'',t.goal_id?`<span class="pill">目标：${esc(goalName(t.goal_id))}</span>`:'',t.is_interrupt?'<span class="pill interrupt">临时插单</span>':'',t.status==='等待反馈'?'<span class="pill wait">等待反馈</span>':'',t.due_date?`<span class="pill">截止 ${esc(t.due_date.slice(5))}</span>`:''].join('');
+}
 function homeView(){
   const monday=state.homeWeek||weekOf(state.date),month=monthOf(state.date),thisWeek=monday===weekOf(localDate(new Date()));
   const weekGoals=state.data.goals.filter(g=>(g.period_kind||'周')==='周'&&g.week_start===monday&&g.status!=='已取消');
   const monthGoals=state.data.goals.filter(g=>g.period_kind==='月'&&g.week_start===month&&g.status!=='已取消');
   const visible=state.data.tasks.filter(t=>t.status!=='已取消'),active=visible.filter(t=>t.status!=='已完成');
-  const todays=visible.filter(t=>t.planned_date?t.planned_date===state.date:(t.completed_at?.slice(0,10)===state.date||(t.due_date&&(t.status==='已完成'?t.due_date===state.date:t.due_date<=state.date))));
+  const todays=visible.filter(t=>t.planned_date?t.planned_date===state.date:(t.completed_at?.slice(0,10)===state.date||(t.due_date&&(t.status==='已完成'?t.due_date===state.date:t.due_date<=state.date))||(t.created_at?.slice(0,10)===state.date&&!t.due_date)));
   const openFirst=(a,b)=>Number(a.status==='已完成')-Number(b.status==='已完成');
   const known=todays.filter(t=>t.important!==null&&t.urgent!==null).sort(openFirst),unknown=todays.filter(t=>t.important===null||t.urgent===null).sort(openFirst);
   const waiting=active.filter(t=>t.status==='等待反馈'||t.status==='受阻'),todayLogs=state.data.logs.filter(l=>l.event_date===state.date);
@@ -249,15 +282,16 @@ function homeView(){
   <div class="quick-settings"><label class="quick-interrupt"><input id="quick-interrupt" type="checkbox" ${state.quickInterrupt?'checked':''}> 临时事项</label><div class="quick-priorities" aria-label="事项优先级"><span class="quick-priority-caption">优先级</span>${qchoices.map(([q,label])=>`<button type="button" class="priority-chip ${state.quickQuadrant===q?'active':''}" data-action="quick-priority" data-q="${q}" aria-pressed="${state.quickQuadrant===q}">${label}</button>`).join('')}</div></div>
   ${state.quickGoalId?`<div class="quick-context">关联目标：${esc(goalName(state.quickGoalId))}<button type="button" data-action="clear-quick-goal" aria-label="取消关联目标">×</button></div>`:''}</section>`;
   const notes=`<section class="panel"><div class="panel-body"><div class="label-row"><h2 class="section-title">今天的工作日志</h2><button class="text-btn" data-page="inbox">查看全部</button></div>${todayLogs.length?todayLogs.slice(0,4).map(l=>`<div class="context-item"><strong>${esc(l.body)}</strong><small>${esc(projectName(l.project_id))} · ${esc(l.kind)} · <button class="text-btn" data-action="edit-log" data-id="${l.id}">编辑</button></small></div>`).join(''):'<div class="empty-sm">记下沟通结论与今天的进展。</div>'}</div></section>`;
-  return head('今日工作','先确定方向，再安排今天。',`<span class="head-date">${humanDay(state.date)}<small>${weekday[parseDay(state.date).getDay()]}</small></span>`)+`<div class="home-layout"><div class="home-main">
+  const headDate=`<div class="head-date-wrap"><button type="button" class="head-date ${state.datePickerOpen?'is-open':''}" id="home-date-trigger" data-action="toggle-home-datepicker" aria-haspopup="dialog" aria-expanded="${state.datePickerOpen}" title="点击选择日期">${uiIcon('calendar','head-date-icon')}<span>${humanDay(state.date)}</span><small>${weekday[parseDay(state.date).getDay()]}</small>${uiIcon('chevron-down','head-date-caret')}</button><input aria-label="选择日期" type="date" id="home-date" value="${state.date}" hidden tabindex="-1" aria-hidden="true">${homeDatePopover()}</div>`;
+  return head('今日工作','先确定方向，再安排今天。',headDate)+`<div class="home-layout"><div class="home-main">
   <section class="panel goals-panel"><div class="goals-column"><div class="goals-heading"><div><h2>${thisWeek?'本周目标':'周目标'}</h2><span class="period-caption">${humanDay(monday)} — ${humanDay(addDays(monday,6))}</span></div><button class="text-btn" data-action="new-goal">＋ 添加</button></div><div class="goal-list">${weekGoals.length?weekGoals.map(goalCard).join(''):`<div class="empty-sm">${thisWeek?'本周':'这一周'}要交付什么结果？</div>`}</div></div><div class="goals-column"><div class="goals-heading"><div><h2>本月方向</h2><span class="period-caption">${parseDay(month).getMonth()+1} 月目标</span></div><button class="text-btn" data-action="new-month-goal">＋ 添加</button></div><div class="goal-list">${monthGoals.length?monthGoals.map(goalCard).join(''):'<div class="empty-sm">记下一件本月要达成的事。</div>'}</div></div></section>
-  <div class="day-strip" aria-label="选择工作日期"><button class="outline-btn week-nav" data-action="home-week" data-offset="-1">${uiIcon('chevron-left')}上一周</button><div class="week-days">${Array.from({length:7},(_,i)=>{const day=addDays(monday,i);return `<button class="day-btn ${day===state.date?'active':''}" data-action="select-day" data-date="${day}" aria-label="${day} ${weekday[parseDay(day).getDay()]}" aria-pressed="${day===state.date}"><span>${weekday[parseDay(day).getDay()]}</span><strong>${parseDay(day).getDate()}</strong></button>`}).join('')}</div><button class="outline-btn week-nav" data-action="home-week" data-offset="1">下一周${uiIcon('chevron-right')}</button><div class="date-extra"><input aria-label="选择日期" type="date" id="home-date" value="${state.date}"></div></div><div id="carryover-slot">${carryoverView()}</div>${quick}
+  <div class="day-strip" aria-label="选择工作日期"><button class="outline-btn week-nav" data-action="home-week" data-offset="-1">${uiIcon('chevron-left')}上一周</button><div class="week-days">${Array.from({length:7},(_,i)=>{const day=addDays(monday,i);return `<button class="day-btn ${day===state.date?'active':''}" data-action="select-day" data-date="${day}" aria-label="${day} ${weekday[parseDay(day).getDay()]}" aria-pressed="${day===state.date}"><span>${weekday[parseDay(day).getDay()]}</span><strong>${parseDay(day).getDate()}</strong></button>`}).join('')}</div><button class="outline-btn week-nav" data-action="home-week" data-offset="1">下一周${uiIcon('chevron-right')}</button></div><div id="carryover-slot">${carryoverView()}</div>${quick}
   <section class="panel"><div class="matrix-head spread"><div><h2>今日事项</h2><p>${humanDay(state.date)} 的事项与已到期工作</p></div><span class="matrix-total">${todays.filter(t=>t.status!=='已完成').length} 项待推进 · ${todays.filter(t=>t.status==='已完成').length} 项已完成</span></div><div class="matrix">${qdefs.map(([q,title,desc,icon])=>`<div class="quadrant" data-q="${q}"><div class="quad-head"><div class="quad-label"><span class="quad-badge" aria-hidden="true">${uiIcon(icon)}</span><span>${title}</span></div><button type="button" class="text-btn quadrant-add" data-action="quadrant-add" data-q="${q}" title="添加${title}事项" aria-label="添加${title}事项">${uiIcon("plus")}</button></div>${quadrantComposer(q,title)}<div class="task-list">${known.filter(t=>String(t.important)+String(t.urgent)===q).map(taskCard).join('')||`<div class="empty-sm">${desc}</div>`}</div></div>`).join('')}</div>
-  <div class="undecided"><div class="undecided-title">待判断 <span>${unknown.length}</span></div>${unknown.map(t=>`<div class="undecided-row ${t.status==='已完成'?'completed':''}"><div class="task-card-head"><input type="checkbox" aria-label="${t.status==='已完成'?'恢复':'完成'} ${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${t.status==='已完成'?'checked':''}><button class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button>${subtaskAddButton(t)}</div><div class="undecided-actions">${qdefs.map(([q,label])=>`<button class="priority-chip" data-action="classify-task" data-id="${t.id}" data-q="${q}">${label}</button>`).join('')}</div>${childrenView(t)}</div>`).join('')||'<span class="muted">所有事项都已归类。</span>'}</div></section></div>
+  <div class="undecided"><div class="undecided-title">待判断 <span>${unknown.length}</span></div>${unknown.map(t=>{const done=t.status==='已完成',pills=taskPills(t);return `<div class="undecided-row ${done?'completed':''}" draggable="true" data-task-id="${attr(t.id)}" title="勾选可标记完成，拖动或点击下方标签可归入对应象限"><div class="task-card-head"><input type="checkbox" class="task-checkbox" aria-label="${done?'恢复未完成':'标记完成'}：${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${done?'checked':''}><button type="button" class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button>${subtaskAddButton(t)}</div>${pills?`<div class="task-meta">${pills}</div>`:''}<div class="undecided-actions">${qdefs.map(([q,label])=>`<button type="button" class="priority-chip" data-action="classify-task" data-id="${t.id}" data-q="${q}">${label}</button>`).join('')}</div>${childrenView(t)}</div>`}).join('')||'<span class="muted">所有事项都已归类。</span>'}</div></section></div>
   ${scratchView()}</div>`;
 }
 function goalCard(g){const taskCount=state.data.tasks.filter(t=>t.goal_id===g.id).length;return `<div class="goal-card ${g.status==='已完成'?'done':''}"><button class="goal-title" data-action="edit-goal" data-id="${g.id}">${esc(g.title)}</button><div class="goal-line"><span class="goal-project">${esc(projectName(g.project_id))}</span><span class="goal-status">${esc(g.status)}</span></div><details class="goal-tools"><summary aria-label="目标操作：${attr(g.title)}">···</summary><div class="goal-actions"><button class="text-btn" data-action="goal-task" data-id="${g.id}">＋ 今日动作</button><button class="text-btn" data-action="edit-goal" data-id="${g.id}">编辑目标</button><button class="text-btn" data-action="toggle-goal" data-id="${g.id}">${g.status==='已完成'?'重开目标':'完成目标'}</button><span class="goal-task-count">${taskCount} 项关联事项</span></div></details></div>`}
-function taskCard(t){const done=t.status==='已完成';const pills=[t.project_id?`<span class="pill project">${esc(projectName(t.project_id))}</span>`:'',t.goal_id?`<span class="pill">目标：${esc(goalName(t.goal_id))}</span>`:'',t.is_interrupt?'<span class="pill interrupt">临时插单</span>':'',t.status==='等待反馈'?'<span class="pill wait">等待反馈</span>':'',t.due_date?`<span class="pill">截止 ${esc(t.due_date.slice(5))}</span>`:''].join('');return `<div class="task-card ${done?'completed':''}" draggable="true" data-task-id="${attr(t.id)}" title="拖动可调整重要与紧急"><div class="task-card-head"><input type="checkbox" aria-label="${done?'恢复':'完成'} ${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${done?'checked':''}><button class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button>${subtaskAddButton(t)}</div>${pills?`<div class="task-meta">${pills}</div>`:''}${childrenView(t)}</div>`}
+function taskCard(t){const done=t.status==='已完成',pills=taskPills(t);return `<div class="task-card ${done?'completed':''}" draggable="true" data-task-id="${attr(t.id)}" title="拖动可调整重要与紧急"><div class="task-card-head"><input type="checkbox" class="task-checkbox" aria-label="${done?'恢复':'完成'} ${attr(t.title)}" data-action="toggle-record-task" data-id="${t.id}" ${done?'checked':''}><button class="task-title" data-action="edit-task" data-id="${t.id}">${esc(t.title)}</button>${subtaskAddButton(t)}</div>${pills?`<div class="task-meta">${pills}</div>`:''}${childrenView(t)}</div>`}
 
 function dailyTaskRow(t){const done=t.status==='已完成';return `<article class="daily-task ${done?'completed':''}"><input type="checkbox" class="daily-task-checkbox" data-action="toggle-record-task" data-id="${attr(t.id)}" aria-label="${done?'恢复未完成':'标记完成'}：${attr(t.title)}" ${done?'checked':''}><div class="daily-task-content"><button type="button" class="daily-task-title" data-action="edit-record-task" data-id="${attr(t.id)}">${esc(t.title)}</button><div class="daily-task-meta"><span>${esc(projectName(t.project_id))}</span><span>${esc(t.is_interrupt?'临时插单':'事项')}</span><span>${esc(t.status)}</span>${t.due_date?`<span>截止 ${esc(t.due_date)}</span>`:''}</div>${t.details?`<div class="record-task-details document-body">${t.details_html?safeRich(t.details_html):esc(t.details)}</div>`:''}${childrenView(t)}</div><div class="daily-task-actions"><button type="button" class="text-btn" data-action="edit-record-task" data-id="${attr(t.id)}">编辑</button><button type="button" class="text-btn danger-text" data-action="delete-task" data-id="${attr(t.id)}">删除</button></div></article>`}
 
@@ -438,6 +472,9 @@ async function handle(action,el){
   if(action==='new-interrupt')return focusQuick('interrupt');
   if(action==='new-goal')return showModal('goal',{period_kind:'周',week_start:state.homeWeek||weekOf(state.date)});
   if(action==='new-month-goal')return showModal('goal',{period_kind:'月'});
+  if(action==='toggle-home-datepicker'){state.datePickerOpen=!state.datePickerOpen;if(state.datePickerOpen)state.datePickerMonth=state.date.slice(0,7);render();if(state.datePickerOpen)document.querySelector('#home-date-popover .is-selected')?.focus({preventScroll:true});return}
+  if(action==='datepicker-month'){const [y,m]=(state.datePickerMonth||state.date.slice(0,7)).split('-').map(Number);const next=new Date(y,m-1+Number(el.dataset.offset),1);state.datePickerMonth=`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,'0')}`;return render()}
+  if(action==='datepicker-today')return selectHomeDate(localDate(new Date()));
   if(action==='home-week')return selectHomeDate(addDays(state.date,Number(el.dataset.offset)*7));
   if(action==='select-day')return selectHomeDate(el.dataset.date);
   if(action==='toggle-carryover'){state.carryoverOpen=!state.carryoverOpen;return render()}
@@ -468,7 +505,7 @@ async function handle(action,el){
   if(action==='cancel-record-edit')return render();
   if(action==='delete-task'){const t=state.data.tasks.find(x=>x.id===el.dataset.id);if(!t)throw new Error('事项已更新，请刷新页面');return showModal('delete-task',t)}
   if(action==='delete-quadrant-task')return mutate('/api/tasks/'+encodeURIComponent(el.dataset.id),undefined,'DELETE','事项已删除');
-  if(action==='toggle-record-task'){const t=state.data.tasks.find(x=>x.id===el.dataset.id);if(!t)throw new Error('事项已更新，请刷新页面');const done=el.checked;return mutate('/api/tasks/'+t.id,{status:done?'已完成':t.planned_date?'已安排':'待安排'},'PATCH',done?'事项已完成':'已恢复为未完成')}
+  if(action==='toggle-record-task'){const t=state.data.tasks.find(x=>x.id===el.dataset.id);if(!t)throw new Error('事项已更新，请刷新页面');const done=el.checked;const patch={status:done?'已完成':t.planned_date?'已安排':'待安排'};if(!t.planned_date&&!t.due_date&&state.page==='home'){patch.planned_date=state.date;if(!done)patch.status='已安排'}return mutate('/api/tasks/'+t.id,patch,'PATCH',done?'事项已完成':'已恢复为未完成')}
   if(action==='complete-task')return mutate('/api/tasks/'+el.dataset.id,{status:'已完成'},'PATCH','事项已完成');
   if(action==='save-home-log'){const body=document.getElementById('home-log-body').value;const project_id=document.getElementById('home-log-project').value;const result=await api('/api/logs',{method:'POST',body:{body,project_id,event_date:state.date}});state.homeLogDraft='';await load();toast('记录已保存');return result}
   if(['select-project','dossier-section','dossier-template','dossier-material','delete-project'].includes(action)&&dossierDirty())return showModal('unsaved-dossier',{nextAction:action,dataset:{...el.dataset}});

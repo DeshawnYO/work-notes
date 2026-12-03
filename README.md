@@ -2,7 +2,7 @@
 
 一个以本机文件和数据为中心的个人工作管理工具：把今日待办、工作日志、项目档案与工作报告放在一起，减少重复整理。
 
-当前源码版本 **3.2.3**。随手记录支持离线 Markdown、Mermaid 和公式预览，以及 PDF、Word 导出。Windows 安装包使用系统已有的 WebView2 Runtime。[更新记录](CHANGELOG.md)
+当前源码版本 **3.5.0**。新增桌面全局液态玻璃悬浮组件，随手记录支持离线 Markdown、Mermaid、公式及 Word / Excel / PPT / PDF 文档预览与一键用 WPS 打开。Windows 安装包使用系统已有的 WebView2 Runtime。[更新记录](CHANGELOG.md)
 
 今日事项支持四象限拖动，导航可展开/收起；昨日事项顺延后，工作日志只保留最新计划日期。每日项目数据整理默认关闭，可选择项目、手动执行并集中查看结果。图标使用最新绿色圆形小狗与小黄鸭。保留[后台报告](docs/requirements/V2.3.2/产品设计与验收.md)、[月度需求管理](docs/requirements/V2.3.1/产品设计与验收.md)和[V2.4记录/报告交互](docs/requirements/V2.4/产品设计与验收.md)。
 

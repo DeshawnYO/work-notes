@@ -65,13 +65,55 @@
 }
 .notes-modes button[aria-pressed="true"] { color: var(--accent-deep); font-weight: 700; background: var(--surface-solid, var(--surface)); }
 .notes-detail-actions :is(.primary-btn,.outline-btn,.text-btn) { min-height: 29px; padding: 4px 7px; font-size: 11px; white-space: nowrap; }
-.notes-export-button { display: inline-flex; align-items: center; gap: 4px; }
-.notes-export-button .ui-icon { width: 13px; height: 13px; }
+.notes-export-button,.notes-wps-button { display: inline-flex; align-items: center; gap: 5px; }
+.notes-export-button .ui-icon,.notes-wps-button .ui-icon { width: 13px; height: 13px; }
+.notes-detail-actions .notes-wps-button { padding: 4px 11px; border-radius: 999px; font-weight: 620; }
 .notes-editor-frame { flex: 1; min-height: 0; display: flex; background: var(--surface-solid, var(--surface)); }
-#notes-editor,#notes-preview,.notes-text,.notes-image {
+#notes-editor,#notes-preview,.notes-text,.notes-image,.office-word-view,.office-ppt-view {
   height: 100%; width: 100%; max-width: none; min-height: 0; padding: 14px clamp(14px, 2vw, 32px);
   overflow: auto; overscroll-behavior: contain; margin: 0; box-sizing: border-box;
 }
+.office-pdf-view { flex: 1; width: 100%; height: 100%; min-height: 0; display: flex; }
+.notes-pdf-frame { flex: 1; width: 100%; height: 100%; border: 0; background: #525659; }
+.office-word-view { font-size: 15px; line-height: 1.75; color: var(--ink); }
+.office-word-view .align-center { text-align: center; }
+.office-word-view .align-right { text-align: right; }
+.office-word-view .office-list-item { display: flex; gap: 8px; align-items: baseline; margin: 4px 0; }
+.office-word-view .office-bullet { color: var(--blue, var(--accent)); font-weight: 700; flex: none; }
+.office-doc-figure,.office-slide-figure { margin: 12px 0; text-align: center; }
+.office-doc-figure img,.office-slide-figure img { max-width: 100%; max-height: 460px; border-radius: 8px; box-shadow: 0 2px 10px rgba(15,28,46,.08); }
+.office-table-wrap { width: 100%; overflow-x: auto; margin: 12px 0; }
+.office-doc-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.office-doc-table th,.office-doc-table td { border: 1px solid var(--line-strong, var(--line)); padding: 7px 10px; vertical-align: top; text-align: left; }
+.office-doc-table th { background: var(--soft); font-weight: 650; }
+.office-doc-table td p,.office-doc-table th p { margin: 0; }
+.office-excel-view { flex: 1; width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.office-sheet-tabs { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--nav-bg, var(--soft)); overflow-x: auto; flex: none; scrollbar-width: thin; }
+.office-sheet-tab { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--surface-solid, var(--surface)); color: var(--ink2); border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 560; white-space: nowrap; cursor: pointer; }
+.office-sheet-tab small { font-size: 10.5px; opacity: .7; }
+.office-sheet-tab.active { background: var(--blue, var(--accent)); border-color: transparent; color: #fff; font-weight: 650; }
+.office-excel-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.office-excel-grid { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.office-excel-grid th,.office-excel-grid td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 5px 9px; white-space: pre-wrap; max-width: 340px; overflow-wrap: anywhere; vertical-align: middle; }
+.office-excel-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--nav-bg, var(--soft)); color: var(--ink2); font-weight: 650; text-align: center; font-size: 11.5px; }
+.office-excel-grid .excel-rownum,.office-excel-grid .excel-corner { position: sticky; left: 0; z-index: 1; background: var(--nav-bg, var(--soft)); color: var(--ink3); font-weight: 600; text-align: center; width: 42px; min-width: 42px; }
+.office-excel-grid .excel-corner { z-index: 3; }
+.office-excel-grid td.is-num { text-align: right; }
+.office-excel-grid tbody tr:hover td { background: var(--hover-bg, var(--soft)); }
+.office-trunc-hint { flex: none; padding: 5px 12px; font-size: 11.5px; color: var(--ink3); background: var(--soft); border-top: 1px solid var(--line-soft); }
+.office-ppt-view { display: flex; flex-direction: column; gap: 18px; background: var(--groove-bg, var(--soft)); }
+.office-slide-card { width: min(920px, 100%); margin: 0 auto; border: 1px solid var(--line-strong, var(--line)); border-radius: 16px; background: var(--surface-solid, var(--surface)); box-shadow: 0 6px 22px rgba(15,28,46,.07); padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+.office-slide-head { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line-soft); padding-bottom: 10px; }
+.office-slide-badge { flex: none; font-size: 11.5px; font-weight: 680; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft, var(--soft)); color: var(--blue, var(--accent)); }
+.office-slide-head h3 { margin: 0; font-size: 17px; font-weight: 700; color: var(--ink); line-height: 1.35; }
+.office-slide-body { display: flex; flex-direction: column; gap: 10px; min-height: 90px; }
+.office-slide-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.office-slide-list li { position: relative; padding-left: calc(16px + var(--lvl, 0) * 18px); font-size: 14px; line-height: 1.6; color: var(--ink); }
+.office-slide-list li::before { content: "•"; position: absolute; left: calc(2px + var(--lvl, 0) * 18px); color: var(--blue, var(--accent)); font-weight: 700; }
+.office-slide-notes { border-top: 1px dashed var(--line); padding-top: 8px; font-size: 12px; color: var(--ink3); line-height: 1.55; }
+.office-legacy-inner { max-width: 420px; display: grid; gap: 10px; justify-items: center; padding: 24px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface-solid, var(--surface)); }
+.office-legacy-inner strong { font-size: 15px; color: var(--ink); }
+.office-legacy-inner p { margin: 0; line-height: 1.6; }
 #notes-editor,.notes-text {
   border: 0; border-radius: 0; resize: none; background: transparent; color: var(--ink);
   font: 14px/1.65 var(--font-mono, monospace); tab-size: 4; box-shadow: none; outline-offset: -2px;

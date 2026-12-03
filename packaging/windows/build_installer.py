@@ -14,13 +14,13 @@ def main():
     stage=ROOT/('build/windows-app-'+app_version.VERSION+'-'+datetime.now().strftime('%Y%m%d-%H%M%S'))
     stage.mkdir(parents=True,exist_ok=False)
     backend=stage/'backend';backend.mkdir(exist_ok=True)
-    for name in ('core.py','server.py','ai_archive.py','project_dossier.py','desktop_backend.py','data_storage.py','app_version.py','v2_data.py','richtext.py','notes.py','note_export.py','workbench_v2.py','v22_services.py','default_templates.py','project_requirements.py','report_generation.py','daily_organization.py','mcp_bridge.py','mcp_tools.py','desktop_startup.py','app_updater.py'):
+    for name in ('core.py','server.py','ai_archive.py','project_dossier.py','desktop_backend.py','data_storage.py','app_version.py','v2_data.py','richtext.py','notes.py','note_export.py','office_preview.py','workbench_v2.py','v22_services.py','default_templates.py','project_requirements.py','report_generation.py','daily_organization.py','mcp_bridge.py','mcp_tools.py','desktop_startup.py','app_updater.py'):
         shutil.copy2(ROOT/name,backend/name)
     static = backend / 'static'
     static.mkdir()
-    for name in ('index.html', 'app-icon.png', 'style.css', 'app.js', 'v2.js', 'v22.js',
+    for name in ('index.html', 'floating.html', 'app-icon.png', 'style.css', 'floating.css', 'app.js', 'v2.js', 'v22.js',
                  'v23.js', 'v25.js', 'report-jobs.js', 'appearance.js', 'pearl.js',
-                 'workspace.js', 'notes.js', 'note-markdown.js', 'task-reminders.js', 'agent-settings.js', 'app-updater.js', 'gsap.min.js'):
+                 'workspace.js', 'notes.js', 'note-markdown.js', 'task-reminders.js', 'agent-settings.js', 'app-updater.js', 'floating-settings.js', 'floating.js', 'gsap.min.js'):
         shutil.copy2(ROOT / 'static' / name, static / name)
     shutil.copytree(ROOT / 'static/note-vendor', static / 'note-vendor')
     shutil.copytree(ROOT / 'vendor', backend / 'vendor',
@@ -53,11 +53,10 @@ def main():
 安装需 Microsoft Edge WebView2 Runtime。若此电脑尚未安装，请先通过 Microsoft 安装。
 已有 WebView2 的电脑可离线安装工作笔记。
 
-原「工作记录」更名为「工作日志」。随手记录自动显示本机文件树，文件按点击预览，可在选定目录新建 Markdown。
-设置 → 外观设置新增三套可切换的液态玻璃风格（晴光浮岛 / 曜石棱镜 / 水墨琉璃），原有经典主题全部保留。
-原「工作汇报」入口及会议录音、转写、汇报编辑与 Word 归档功能已下线。
-已有历史数据库记录、录音和 Word 归档保留。周报与月报继续使用「工作报告」。
-跨天未完成待办主动放弃顺延后停止提醒。可在「设置 / 工作时间与提醒」开启下班前提醒。
+新增桌面全局液态玻璃悬浮组件（支持录入待办、随手记录与一句话需求，右键可关闭，后台「设置 → 桌面悬浮窗」可自由勾选展示按钮）。
+随手记录支持离线预览 Word、Excel、PPT、PDF 文档内容，并提供「在WPS中打开」一键唤起本机 WPS Office。
+首页「今日工作」右上角日期胶囊支持点击展开日历选择器，待判断事项支持直接勾选完成或恢复。
+设置 → 外观设置提供三套可切换的液态玻璃风格（晴光浮岛 / 曜石棱镜 / 水墨琉璃），原有经典主题全部保留。
 
 升级前先退出旧程序并备份数据库、外部笔记、录音和项目文件。
 从旧版升级时，原首页随手记转为 Markdown，直接显示在随手记录的文件树中。

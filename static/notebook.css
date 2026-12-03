@@ -23,7 +23,7 @@
 .goal-tools[open] .goal-actions{display:grid;gap:2px;position:absolute;right:0;top:22px;z-index:5;min-width:132px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 10px 30px #1B1B181A;padding:8px}
 .goal-tools[open] .goal-actions .text-btn{justify-content:flex-start;width:100%;padding:5px 7px}
 .goal-task-count{font-size:11px;color:var(--ink4);padding:4px 7px 2px;border-top:1px solid var(--line-soft);margin-top:4px}
-.day-strip{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
+.day-strip{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
 .week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;min-width:0}
 .day-strip>.week-nav{border-color:transparent;background:transparent;color:var(--ink3);font-size:12px;padding:6px 8px;min-height:30px}
 .day-strip>.week-nav:hover{color:var(--ink);background:var(--soft)}
@@ -32,8 +32,6 @@
 .day-btn span{font-size:10.5px;color:var(--ink3)}
 .day-btn strong{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;font-size:13.5px;font-weight:500;color:var(--ink);border-radius:50%;font-variant-numeric:tabular-nums}
 .day-btn.active strong{background:var(--ink);color:#fff;font-weight:600}
-.date-extra{display:flex;align-items:center;margin-left:4px;padding-left:10px;border-left:1px solid var(--line-soft)}
-.date-extra input{width:132px;font-size:12px;min-height:30px;padding:4px 8px}
 .carryover-notice{background:var(--accent-soft);border-radius:10px;padding:2px 16px}
 .carryover-toggle{display:flex;align-items:center;gap:10px;width:100%;padding:9px 0;border:0;background:transparent;text-align:left;color:var(--ink)}
 .carryover-toggle>.ui-icon:first-child{color:var(--accent);width:17px;height:17px;flex:none}
@@ -80,9 +78,12 @@
 .undecided{padding:10px 2px 2px}
 .undecided-title{font-size:11.5px;font-weight:600;letter-spacing:.08em;color:var(--ink3)}
 .undecided-title span{color:var(--ink4);font-weight:400;margin-left:4px}
-.undecided-row{padding:9px 2px}
+.undecided-row{padding:9px 4px;border-radius:8px}
+.undecided-row:hover{background:var(--hover-bg,var(--soft))}
+.undecided-row.dragging{opacity:.4}
+.undecided-row.completed .undecided-actions{opacity:.58}
 .undecided-row+.undecided-row{border-top:1px solid var(--line-soft)}
-.undecided-actions{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 0 24px}
+.undecided-actions{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 0 26px}
 .undecided>.muted{display:block;padding:8px 0}
 /* 右栏：随手记录 */
 .home-side{min-width:0}

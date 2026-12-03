@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 import core
+import office_preview
 import richtext
 
 INBOX = 'inbox'
@@ -27,7 +28,7 @@ IMAGE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
                '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml'}
 TEXT_TYPES = {'.txt', '.log', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.ini', '.toml',
               '.html', '.htm', '.css', '.js', '.py', '.sql', '.ps1', '.sh', '.rst'}
-DOCUMENT_TYPES = {'.docx', '.pptx', '.xlsx', '.xls', '.pdf'}
+DOCUMENT_TYPES = office_preview.WPS_DOCUMENT_TYPES
 IMAGE_MD = re.compile(r'!\[([^\]\n]*)\]\((?:<([^>\n]*)>|([^\s)]+))\)')
 
 
@@ -630,7 +631,8 @@ def image(data):
 def explorer_item(root_id, rel, path, kind, *, hidden=False, system_hidden=False):
     return {'root': root_id, 'rel': rel, 'path': str(path), 'name': path.name or str(path),
             'kind': kind, 'hidden': hidden, 'system_hidden': system_hidden,
-            'editable': kind == 'file' and path.suffix.lower() == '.md'}
+            'editable': kind == 'file' and path.suffix.lower() == '.md',
+            'can_open_wps': kind == 'file' and office_preview.is_wps_supported(path)}
 
 
 def hidden_on_disk(path):
@@ -714,16 +716,20 @@ def local_view(data):
             return {**result, 'status': str(exc)}
         result.update(format='text', body=body[:300000], status='预览前 30 万字符' if len(body) > 300000 else '')
     elif ext in DOCUMENT_TYPES:
-        if ext in ('.docx', '.pptx', '.xlsx') and path.stat().st_size <= core.MAX_READ:
-            try:
-                with zipfile.ZipFile(path) as archive:
-                    if sum(file.file_size for file in archive.infolist()) > 64 * 1024 * 1024:
-                        return {**result, 'status': '文档展开后过大，可在本机应用中查看'}
-            except zipfile.BadZipFile:
-                return {**result, 'status': '无法解析文档，可在本机应用中查看'}
-        body, status = core.extract_text(path, 300000)
-        result.update(format='text', body=body, status=status)
+        result.update(office_preview.preview_document(path))
     return result
+
+
+def raw_pdf(data):
+    path = local_file_path(data['root'], data['rel'])
+    if path.suffix.lower() != '.pdf':
+        raise ValueError('仅支持内嵌预览 PDF 文件')
+    return read_bytes(path, office_preview.MAX_PDF_BYTES), 'application/pdf'
+
+
+def open_wps(data):
+    path = local_file_path(data['root'], data['rel'])
+    return office_preview.open_with_wps(path)
 
 
 def show_in_folder(data):
@@ -745,14 +751,14 @@ ROUTES = {'read': note, 'save': save, 'new': create,
           'home': lambda _data: home_notes(), 'retry-import': lambda _data: recover(),
           'explorer': explorer, 'view': local_view, 'hide-folder': hide_folder,
           'file-version': file_version, 'rename-file': rename_local_file, 'delete-file': delete_local_file,
-          'show-in-folder': show_in_folder}
+          'show-in-folder': show_in_folder, 'open-wps': open_wps}
 
 
 def dispatch(action, data):
     if action not in ROUTES:
         raise FileNotFoundError('接口不存在')
     try:
-        if action in ('explorer', 'view', 'show-in-folder'):
+        if action in ('explorer', 'view', 'show-in-folder', 'open-wps'):
             return ROUTES[action](data)
         with LOCK:
             return ROUTES[action](data)

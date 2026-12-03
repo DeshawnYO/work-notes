@@ -1,7 +1,7 @@
 /* Local file tree, Markdown editor, and home capture. */
 const N = {
   tree: [], children: new Map(), expanded: new Set(['inbox:']), errors: new Map(), pending: new Map(),
-  selected: null, open: null, draft: '', mode: 'md', ready: false, busy: false, saving: false,
+  selected: null, open: null, draft: '', mode: 'md', excelSheet: 0, ready: false, busy: false, saving: false,
   showHidden: false, treeRatio: .25, mobileView: 'tree', focus: false, error: '',
   position: {start: 0, end: 0, source: 0, preview: 0, tree: 0}, drag: null,
   homeOpen: false, homeDraft: '', captureId: null, captureBusy: false,
@@ -119,6 +119,7 @@ document.addEventListener('dblclick', event => {
 function setNote(note) {
   N.open = note;
   N.draft = note?.body || '';
+  N.excelSheet = 0;
   N.error = '';
   N.position = {...N.position, start: 0, end: 0, source: 0, preview: 0};
 }
@@ -212,8 +213,57 @@ function treeRows(nodes, depth = 0) {
     return row + (hint ? `<p class="notes-tree-hint" style="--depth:${depth+1}">${esc(hint)}</p>` : treeRows(children, depth + 1));
   }).join('');
 }
+function excelColLabel(index) {
+  let col = '', n = index + 1;
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    col = String.fromCharCode(65 + rem) + col;
+    n = Math.floor((n - 1) / 26);
+  }
+  return col;
+}
+function renderExcelPreview(doc) {
+  const sheets = doc.sheets || [];
+  if (!sheets.length) return '<div class="notes-no-file"><p>此表格没有可预览的工作表</p></div>';
+  const idx = Math.min(Math.max(0, N.excelSheet || 0), sheets.length - 1);
+  const sheet = sheets[idx];
+  const cols = Math.max(sheet.shown_cols || 0, 1);
+  const tabs = `<div class="office-sheet-tabs" role="tablist" aria-label="工作表切换">${sheets.map((s, i) =>
+    `<button type="button" role="tab" aria-selected="${i === idx}" class="office-sheet-tab ${i === idx ? 'active' : ''}" data-action="notes-excel-sheet" data-sheet="${i}"><span>${esc(s.name)}</span><small>${s.total_rows || 0}行</small></button>`
+  ).join('')}</div>`;
+  const body = !sheet.rows?.length ? '<div class="notes-no-file"><p>此工作表为空</p></div>' :
+    `<div class="office-excel-scroll"><table class="office-excel-grid"><thead><tr><th class="excel-corner">#</th>${
+      Array.from({length: cols}, (_, c) => `<th scope="col">${excelColLabel(c)}</th>`).join('')
+    }</tr></thead><tbody>${sheet.rows.map((row, r) => `<tr><th scope="row" class="excel-rownum">${r + 1}</th>${
+      row.map(cell => {
+        if (cell.skip) return '';
+        const span = (cell.cs > 1 ? ` colspan="${cell.cs}"` : '') + (cell.rs > 1 ? ` rowspan="${cell.rs}"` : '');
+        return `<td${span}${cell.num ? ' class="is-num"' : ''}>${esc(cell.v)}</td>`;
+      }).join('')
+    }</tr>`).join('')}</tbody></table></div>`;
+  const trunc = sheet.truncated ? `<div class="office-trunc-hint">当前预览前 ${sheet.shown_rows} 行 × ${sheet.shown_cols} 列（共 ${sheet.total_rows} 行 × ${sheet.total_cols} 列），点击右上角「在WPS中打开」可查看全表。</div>` : '';
+  return `<div class="office-excel-view">${tabs}${body}${trunc}</div>`;
+}
+function renderPptPreview(doc) {
+  const slides = doc.slides || [];
+  if (!slides.length) return '<div class="notes-no-file"><p>此演示文稿暂无可预览的幻灯片</p></div>';
+  return `<div class="office-ppt-view">${slides.map(slide => `<article class="office-slide-card" id="office-slide-${slide.number}">
+    <header class="office-slide-head"><span class="office-slide-badge">第 ${slide.number} 页</span>${slide.title ? `<h3>${esc(slide.title)}</h3>` : '<span class="muted">无标题页</span>'}</header>
+    <div class="office-slide-body">${slide.blocks?.length ? slide.blocks.map(block => {
+      if (block.kind === 'image') return `<figure class="office-slide-figure"><img src="${attr(block.src)}" alt="第 ${slide.number} 页插图" loading="lazy"></figure>`;
+      if (block.kind === 'table') return `<div class="office-table-wrap"><table class="office-doc-table"><tbody>${block.rows.map((r, ri) => `<tr>${r.map(c => ri === 0 && block.rows.length > 1 ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      return `<ul class="office-slide-list">${block.items.map(it => `<li style="--lvl:${it.level || 0}">${esc(it.text)}</li>`).join('')}</ul>`;
+    }).join('') : (slide.title ? '' : '<p class="muted">本页无文字要素，可点击右上角「在WPS中打开」查看完整画布</p>')}</div>
+    ${slide.notes ? `<footer class="office-slide-notes"><strong>备注：</strong><span>${esc(slide.notes)}</span></footer>` : ''}
+  </article>`).join('')}</div>`;
+}
 function fileContent() {
   if (N.open.format === 'image') return `<div class="notes-image"><img src="data:${attr(N.open.mime)};base64,${attr(N.open.body)}" alt="${attr(N.open.name)}"></div>`;
+  if (N.open.format === 'office-pdf') return `<div class="office-pdf-view"><iframe class="notes-pdf-frame" src="/api/notes/pdf?${qs({...noteRef(N.open), token: TOKEN})}#view=FitH" title="${attr(N.open.name)}"></iframe></div>`;
+  if (N.open.format === 'office-word') return `<article class="office-word-view document-body">${N.open.html || '<p class="muted">此文档暂无可提取的正文内容，可点击右上角「在WPS中打开」查看。</p>'}</article>`;
+  if (N.open.format === 'office-excel') return renderExcelPreview(N.open);
+  if (N.open.format === 'office-ppt') return renderPptPreview(N.open);
+  if (N.open.format === 'office-legacy') return `<div class="notes-no-file office-legacy-card"><div class="office-legacy-inner"><strong>${esc(N.open.kind_label || N.open.name)}</strong><p>${esc(N.open.summary || N.open.status || '点击下方按钮在 WPS 中查看完整排版')}</p>${N.open.can_open_wps ? `<button type="button" class="primary-btn notes-wps-button" data-action="notes-open-wps">${uiIcon('wps')}<span>在WPS中打开</span></button>` : ''}</div></div>`;
   if (N.open.format === 'text' && N.open.body) return `<pre class="notes-text">${esc(N.open.body)}</pre>`;
   return `<div class="notes-no-file"><p>${esc(N.open.status || '文件没有可预览的文字')}</p></div>`;
 }
@@ -232,6 +282,7 @@ function notesDetail() {
         <button class="primary-btn" data-action="notes-save" ${!notesDirty() || N.saving ? 'disabled' : ''}>${N.saving ? '保存中…' : '保存'}</button>
         <button type="button" class="text-btn notes-export-button" data-action="notes-export" aria-haspopup="true"
           aria-label="导出笔记" title="导出 PDF 或 Word">${uiIcon('download')}<span>导出</span></button>` : ''}
+      ${open?.can_open_wps ? `<button type="button" class="primary-btn notes-wps-button" data-action="notes-open-wps" title="使用 WPS Office 打开当前文件">${uiIcon('wps')}<span>在WPS中打开</span></button>` : ''}
       ${open && !editor ? notesIconButton('notes-native', 'projects', '在文件夹中显示') : ''}
       ${notesIconButton('notes-focus', N.focus ? 'exit-fullscreen' : 'fullscreen', N.focus ? '退出全屏' : '全屏',
         `aria-pressed="${N.focus}"`)}
@@ -292,12 +343,14 @@ function openNotesMenu(item, opener, x, y) {
   const directory = isFolder(item);
   const data = noteRef(item);
   const protectedFolder = directory && (!item.rel || item.hidden);
-  showActionMenu(directory ? '文件夹操作' : '文件操作', [
+  const items = [
+    ...(!directory && item.can_open_wps ? [{action:'notes-open-wps',label:'在WPS中打开',icon:'wps',data}] : []),
     {action:'notes-native',label:'在文件夹中显示',icon:'projects',data},
     {action:'notes-copy-path',label:'复制文件路径',icon:'copy',data},
     {action:directory ? 'notes-rename-folder' : 'notes-rename',label:'重命名',icon:'edit',disabled:protectedFolder,data},
     {action:directory ? 'notes-hide-folder' : 'notes-delete',label:'删除',icon:'trash',danger:true,disabled:protectedFolder,data},
-  ], opener, x, y);
+  ];
+  showActionMenu(directory ? '文件夹操作' : '文件操作', items, opener, x, y);
 }
 async function refreshParents(...items) {
   await reloadNotes();
@@ -430,6 +483,23 @@ async function handleNotes(action, el) {
   }
   if (action === 'notes-export-pdf' || action === 'notes-export-word') {
     if (N.open?.editable) await exportNoteDocument(action.endsWith('word') ? 'word' : 'pdf', N.open, N.draft);
+    return true;
+  }
+  if (action === 'notes-excel-sheet') {
+    N.excelSheet = Number(el.dataset.sheet) || 0;
+    paintNotes();
+    return true;
+  }
+  if (action === 'notes-open-wps') {
+    const ref = el.dataset.root ? noteRef(el.dataset) : N.open && noteRef(N.open);
+    if (!ref) return true;
+    setButtonBusy(el, true);
+    try {
+      await notesCall('open-wps', ref);
+      toast('正在使用 WPS 打开文件…');
+    } finally {
+      setButtonBusy(el, false);
+    }
     return true;
   }
   const target = el.dataset.root ? noteNode(el.dataset) : null;
