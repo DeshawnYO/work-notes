@@ -34,6 +34,8 @@ def resize_rgba(image: Image.Image, size: int) -> Image.Image:
 def make_master(source: Path) -> Image.Image:
     with Image.open(source) as artwork:
         artwork.load()
+        if source == (ROOT / "static/dog-assistant.png").resolve():
+            return artwork.convert("RGBA").resize((1024,1024), Image.Resampling.LANCZOS)
         if artwork.width != artwork.height or artwork.width < 1024:
             raise ValueError("Approved artwork must be square and at least 1024 px.")
         artwork = artwork.convert("RGBA")
@@ -147,7 +149,7 @@ def write_preview(master: Image.Image, target: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=ROOT / "assets/brand/sources/dog-duck-circle-source.png")
+    parser.add_argument("--source", type=Path, default=ROOT / "static/dog-assistant.png")
     parser.add_argument("--output", type=Path, required=True,
                         help="A new output folder; existing output is never overwritten.")
     parser.add_argument("--sync-source", action="store_true",

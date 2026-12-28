@@ -279,7 +279,7 @@ def _pick_installer_asset(assets: list[dict]) -> dict | None:
         return None
     for a in exe_assets:
         name = str(a.get("name", ""))
-        if "Windows-x64.exe" in name or name.startswith("工作笔记-安装包-"):
+        if "Windows-x64.exe" in name or name.startswith(("Puppy-Assistant-安装包-", "Puppy Assistant-安装包-", "工作笔记-安装包-")):
             return a
     return exe_assets[0]
 

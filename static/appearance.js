@@ -1,8 +1,8 @@
 /* Local appearance bootstrap. Runs before CSS to prevent a light flash. */
 (() => {
   const key = 'work-notes-appearance';
-  const themes = ['tahoe', 'prism', 'celadon', 'light', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'];
-  const defaults = { theme: 'light', density: 'regular', motion: 'full' };
+  const themes = ['workbench', 'tahoe', 'prism', 'celadon', 'ink-paper', 'light', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'];
+  const defaults = { theme: 'workbench', density: 'regular', motion: 'full' };
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
   try { saved = JSON.parse(document.querySelector('meta[name="workbench-appearance"]').content) || saved; } catch {}
@@ -13,7 +13,9 @@
   };
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const apply = () => {
-    document.documentElement.dataset.theme = value.theme === 'auto' ? (dark.matches ? 'dark' : 'light') : value.theme;
+    const selected=value.theme==='auto'?(dark.matches?'dark':'light'):value.theme;
+    document.documentElement.dataset.theme=selected;
+    document.documentElement.dataset.homeLayout=['workbench','celadon','tahoe','ink-paper'].includes(selected)?'desk':'standard';
     document.documentElement.dataset.density = value.density;
     document.documentElement.dataset.motion = value.motion;
   };

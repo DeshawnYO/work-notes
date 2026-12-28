@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import base64
+import json
 import os
 import re
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -23,6 +25,8 @@ DATA_FOLDER = '随手记录'
 MAX_NOTE = 24 * 1024 * 1024
 MAX_IMAGE = 8 * 1024 * 1024
 LOCK = core.LOCK
+VIEW_KEY = 'notes_workspace_view'
+FAVORITES_KEY = 'notes_favorites'
 WINDOWS_DEVICE = re.compile(r'(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)', re.I)
 IMAGE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
                '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml'}
@@ -388,11 +392,72 @@ def save(data):
         content = body.encode(encoding)
     if len(content) > MAX_NOTE:
         raise ValueError('笔记超过 24 MiB，请缩小正文或附件')
+    editor = data.get('editor')
+    if editor:
+        # Keep the draft even if the final version check or disk write fails.
+        draft_key = recovery_key(editor)
+        history_key = 'notes.previous.' + revision(os.path.normcase(str(path)).encode('utf-8'))
+        previous = {**navigation_ref(data), 'body': decode(raw), 'time': core.now()}
+        with core.db() as con:
+            save_note_preference(history_key, previous, connection=con)
+            con.execute("""DELETE FROM settings WHERE key IN
+                (SELECT key FROM settings WHERE key GLOB 'notes.previous.*'
+                 ORDER BY json_extract(value,'$.time') DESC, rowid DESC LIMIT -1 OFFSET 8)""")
     atomic_write(path, content, expected=data['revision'])
     with core.db() as con:
         con.execute('UPDATE scratch_notes SET updated_at=? WHERE note_root=? AND note_rel=?',
                     (core.now(), *metadata_ref(data['root'], data['rel'])))
-    return note(data)
+        if editor:
+            con.execute("DELETE FROM settings WHERE key=? AND json_extract(value,'$.body')=?",
+                        (draft_key, data['body']))
+    return {**info(data['root'], data['rel'], path), 'body': decode(content), 'revision': revision(content)}
+
+
+def recovery_key(editor):
+    if not isinstance(editor, str) or not re.fullmatch(r'[0-9a-f]{32}', editor):
+        raise ValueError('无效的笔记编辑会话')
+    return 'notes.draft.' + editor
+
+
+def checkpoint(data):
+    ref = navigation_ref(data)
+    if not ref['rel'].lower().endswith('.md'):
+        raise ValueError('请选择 Markdown 笔记')
+    encoded(data['body'])
+    save_note_preference(recovery_key(data['editor']), {**ref, 'time': core.now(), 'body': data['body']})
+    return {'stored': True}
+
+
+def note_recovery(data):
+    key = data.get('key')
+    if key is None:
+        return core.rows("""SELECT key, json_extract(value,'$.rel') AS rel,
+            json_extract(value,'$.time') AS time FROM settings
+            WHERE key GLOB 'notes.draft.*' OR key GLOB 'notes.previous.*'
+            ORDER BY time DESC, rowid DESC""")
+    if not re.fullmatch(r'notes\.(draft\.[0-9a-f]{32}|previous\.[0-9a-f]{64})', key):
+        raise ValueError('无效的恢复记录')
+    item = note_preference(key, {})
+    if not item:
+        raise ValueError('恢复记录已更新，请重新打开')
+    if data.get('remove'):
+        if not key.startswith('notes.draft.') or data.get('body') != item['body']:
+            raise ValueError('恢复记录已变化，请重新查看')
+        with core.db() as con:
+            con.execute('DELETE FROM settings WHERE key=?', (key,))
+        return {'removed': True}
+    return item
+
+
+def recover_copy(data):
+    item = note_recovery({'key': data['key']})
+    if item['body'] != data.get('body'):
+        raise ValueError('恢复记录已变化，请重新查看')
+    stem = Path(item['rel']).stem[:60]
+    name = note_name(f'{stem}-恢复-{core.uid()[:8]}')
+    target = at(inbox(), name)
+    atomic_write(target, encoded(item['body']))
+    return note({'root': INBOX, 'rel': name})
 
 
 def create(data):
@@ -425,7 +490,7 @@ def update_paths(con, table, root_id, old, new):
 def rename_folder(data):
     root_id, rel = data['root'], data['rel']
     if not rel and (root_id == INBOX or root_id.startswith('disk:')):
-        raise ValueError('不能重命名本机磁盘或工作笔记的存储根目录')
+        raise ValueError('不能重命名本机磁盘或 Puppy Assistant 的存储根目录')
     source = folder(root_id, rel)
     if source in (inbox(), core.DATA, core.HERE) or any(source in path.parents for path in (inbox(), core.HERE)):
         raise ValueError('不能重命名正在使用的程序或数据目录')
@@ -458,6 +523,7 @@ def rename_folder(data):
                         con.execute('UPDATE note_roots SET path=? WHERE id=?',
                                     (str(target / registered.relative_to(source)), item['id']))
                 update_paths(con, 'note_hidden', root_id, rel, new_rel)
+                update_favorite_paths(con, root_id, rel, root_id, new_rel)
             else:
                 con.execute('UPDATE note_roots SET path=? WHERE id=?', (str(target), root_id))
     except Exception:
@@ -487,6 +553,7 @@ def move(data):
         with core.db() as con:
             con.execute('UPDATE scratch_notes SET note_root=?,note_rel=? WHERE note_root=? AND note_rel=?',
                         (*destination_ref, *source_ref))
+            update_favorite_paths(con, root_id, rel, to_root, new_rel)
     except Exception:
         if case_only:
             target.rename(source)
@@ -503,6 +570,7 @@ def delete(data):
     with core.db() as con:
         con.execute('DELETE FROM scratch_notes WHERE note_root=? AND note_rel=?',
                     metadata_ref(data['root'], data['rel']))
+        update_favorite_paths(con, data['root'], data['rel'])
     return {'deleted': True}
 
 
@@ -515,9 +583,9 @@ def file_snapshot(path):
 def inspect_file(data):
     path = local_file_path(data['root'], data['rel'])
     if core.DATA in path.parents and inbox() not in path.parents:
-        raise ValueError('工作笔记内部数据文件不能在文件树中修改')
+        raise ValueError('Puppy Assistant 内部数据文件不能在文件树中修改')
     if (core.HERE / 'installed.marker').is_file() and core.HERE.parent in path.parents:
-        raise ValueError('工作笔记程序文件不能在文件树中修改')
+        raise ValueError('Puppy Assistant 程序文件不能在文件树中修改')
     return path, file_snapshot(path)
 
 
@@ -565,6 +633,7 @@ def rename_local_file(data):
         with core.db() as con:
             con.execute('UPDATE scratch_notes SET note_root=?,note_rel=? WHERE note_root=? AND note_rel=?',
                         (*new_ref, *old_ref))
+            update_favorite_paths(con, root, rel, root, new_rel)
     except Exception:
         if not source.exists():
             target.rename(source)
@@ -578,6 +647,7 @@ def delete_local_file(data):
     with core.db() as con:
         con.execute('DELETE FROM scratch_notes WHERE note_root=? AND note_rel=?',
                     metadata_ref(data['root'], data['rel']))
+        update_favorite_paths(con, data['root'], data['rel'])
     return {'deleted': True}
 
 
@@ -635,6 +705,137 @@ def explorer_item(root_id, rel, path, kind, *, hidden=False, system_hidden=False
             'can_open_wps': kind == 'file' and office_preview.is_wps_supported(path)}
 
 
+def note_preference(key, default, *, connection=None):
+    try:
+        value = json.loads(core.setting(key, connection=connection) or 'null')
+        return value if isinstance(value, type(default)) else default
+    except ValueError:
+        return default
+
+
+def save_note_preference(key, value, *, connection=None):
+    core.put_setting(key, json.dumps(value, ensure_ascii=False), connection=connection)
+
+
+def navigation_ref(ref):
+    root, rel = ref['root'], ref['rel']
+    if (not isinstance(root, str) or (root != INBOX and not root.startswith('disk:')) or len(root) > 64
+            or not isinstance(rel, str) or len(rel) > 32768 or '\\' in rel or ':' in rel or '\0' in rel
+            or (rel and any(piece in ('', '.', '..') for piece in rel.split('/')))):
+        raise ValueError('文件树位置无效')
+    return {'root': root, 'rel': rel}
+
+
+def navigation_item(ref):
+    root_id, rel = ref['root'], ref['rel']
+    root = root_path(root_id)
+    path = at(root, rel)
+    kind = 'folder' if path.is_dir() else 'file'
+    if kind == 'folder':
+        folder(root_id, rel)
+    else:
+        local_file_path(root_id, rel)
+    system_hidden = any(hidden_on_disk(part) for part in (path, *path.parents) if root in part.parents)
+    item = explorer_item(root_id, rel, path, kind, system_hidden=system_hidden)
+    if root_id == INBOX and not rel:
+        item.update(name='随手记录', fixed=True)
+    return item
+
+
+def color_tags(data):
+    key = 'notes_colors'
+    if 'colors' in data:
+        ref = navigation_ref(data)
+        colors = data['colors']
+        if not ref['rel'] or not isinstance(colors, list) or any(type(c) != int or not 0 <= c < 7 for c in colors):
+            raise ValueError('标签无效')
+        with core.db() as con:
+            con.execute('BEGIN IMMEDIATE')
+            navigation_item(ref)
+            items = [i for i in note_preference(key, [], connection=con) if navigation_ref(i) != ref]
+            if colors:
+                items.append({**ref, 'colors': sorted(set(colors))})
+            save_note_preference(key, items, connection=con)
+    items = note_preference(key, [])
+    if 'filter' not in data:
+        return items
+    result = []
+    hidden = core.rows('SELECT root_id, rel FROM note_hidden')
+    for item in items:
+        if any(item['root']==h['root_id'] and inside(item['rel'],h['rel']) for h in hidden):
+            continue
+        if data['filter'] not in item['colors']:
+            continue
+        try:
+            node = navigation_item(item)
+            if not node.get('hidden') and (data.get('show_hidden') or not node.get('system_hidden')):
+                result.append(node)
+        except (ValueError, OSError):
+            continue
+    return result
+
+
+def favorites(data):
+    saved = note_preference(FAVORITES_KEY, [])
+    if 'favorite' in data:
+        ref = navigation_ref(data)
+        if not isinstance(data['favorite'], bool):
+            raise ValueError('收藏状态无效')
+        exists = any(navigation_ref(item) == ref for item in saved)
+        if data['favorite'] and not exists:
+            item = navigation_item(ref)
+            saved.append({**ref, 'name': item['name'], 'kind': item['kind']})
+            save_note_preference(FAVORITES_KEY, saved)
+        elif not data['favorite'] and exists:
+            saved = [item for item in saved if navigation_ref(item) != ref]
+            save_note_preference(FAVORITES_KEY, saved)
+    result = []
+    for item in saved:
+        try:
+            result.append(navigation_item(item))
+        except (ValueError, OSError):
+            result.append({**item, 'unavailable': True})
+    return result
+
+
+def workspace_view(data):
+    if 'view' in data:
+        view = data['view']
+        saved = {key: [navigation_ref(ref) for ref in view.get(key, [])] for key in ('expanded', 'favorite_expanded')}
+        for key in ('selected', 'open'):
+            saved[key] = navigation_ref(view[key]) if view.get(key) is not None else None
+        scroll = view.get('tree_scroll', 0)
+        saved.update(mode='preview' if view.get('mode') == 'preview' else 'md',
+                     mobile_view='detail' if view.get('mobile_view') == 'detail' else 'tree',
+                     show_hidden=view.get('show_hidden') is True,
+                     tree_scroll=max(0, scroll) if type(scroll) is int else 0)
+        save_note_preference(VIEW_KEY, saved)
+        return {'saved': True}
+    view = note_preference(VIEW_KEY, {})
+    selected = None
+    if view.get('selected'):
+        try:
+            selected = navigation_item(view['selected'])
+        except (ValueError, OSError):
+            pass
+    return {'view': view, 'selected': selected, 'favorites': favorites({})}
+
+
+def update_favorite_paths(con, root, rel, target_root=None, target_rel=''):
+    for key in (FAVORITES_KEY, 'notes_colors'):
+        items = note_preference(key, [], connection=con)
+        updated = []
+        for item in items:
+            if item['root'] != root or not inside(item['rel'], rel):
+                updated.append(item)
+            elif target_root is not None:
+                new_rel = target_rel + item['rel'][len(rel):]
+                updated.append({**item, 'root': target_root, 'rel': new_rel, 'name': PurePosixPath(new_rel).name})
+        if updated != items:
+            unique = {(item['root'], item['rel']): item for item in updated}
+            save_note_preference(key, list(unique.values()), connection=con)
+
+
 def hidden_on_disk(path):
     return path.name.startswith('.') or bool(
         getattr(path.stat(), 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_HIDDEN)
@@ -673,6 +874,86 @@ def explorer(data):
     except PermissionError as exc:
         raise ValueError('当前账户没有权限读取此文件夹') from exc
     return sorted(result, key=lambda node: (node['kind'] != 'folder', node['name'].casefold()))
+
+
+def search_words(data):
+    query = str(data.get('query', '')).strip().casefold()
+    if not query or len(query) > 200:
+        raise ValueError('请输入 1 至 200 个字符')
+    return query.split()
+
+
+def search_files(words, show_hidden=False):
+    """Yield matches and progress while traversing accessible local volumes."""
+    roots = {INBOX: inbox(), **local_volumes()}
+    hidden = {}
+    for item in core.rows('SELECT root_id, rel FROM note_hidden'):
+        hidden.setdefault(item['root_id'], set()).add(item['rel'])
+    private = {os.path.normcase(str(inbox())), os.path.normcase(str(core.DATA))}
+    found, skipped, batch = 0, 0, []
+    last = time.monotonic()
+
+    def skip(_error):
+        nonlocal skipped
+        skipped += 1
+
+    def matches(name):
+        folded = name.casefold()
+        for word in words:
+            if word in folded:
+                continue
+            letters = iter(folded)
+            if not all(char in letters for char in word):
+                return False
+        return True
+
+    for root_id, root in roots.items():
+        try:
+            directory(root)
+        except (OSError, ValueError):
+            skipped += 1
+            continue
+        top = explorer_item(root_id, '', root, 'folder')
+        if root_id == INBOX:
+            top['name'] = '随手记录'
+        if matches(top['name']):
+            batch.append(top)
+            found += 1
+        for base, dirs, files in os.walk(root, onerror=skip):
+            base = Path(base)
+            rel = base.relative_to(root).as_posix().removeprefix('./')
+            if rel == '.':
+                rel = ''
+            folders = []
+            for name, kind in ((name, kind) for names, kind in ((dirs, 'folder'), (files, 'file')) for name in names):
+                path, key = base / name, join_rel(rel, name)
+                try:
+                    if (name.startswith('.worknotes-') or path.is_symlink() or path.is_junction()
+                            or os.path.normcase(str(path)) in private
+                            or key in hidden.get(root_id, ())
+                            or (not show_hidden and hidden_on_disk(path))):
+                        continue
+                except OSError:
+                    skipped += 1
+                    continue
+                if kind == 'folder':
+                    folders.append(name)
+                if matches(name):
+                    batch.append(explorer_item(root_id, key, path, kind))
+                    found += 1
+                if found >= 200:
+                    yield {'items': batch, 'done': True, 'limited': True, 'skipped': skipped}
+                    return
+                if len(batch) >= 20 or time.monotonic() - last > .4:
+                    yield {'items': batch}
+                    batch = []
+                    last = time.monotonic()
+            dirs[:] = folders
+            if time.monotonic() - last > .4:
+                yield {'items': batch}
+                batch = []
+                last = time.monotonic()
+    yield {'items': batch, 'done': True, 'skipped': skipped}
 
 
 def hide_folder(data):
@@ -720,6 +1001,30 @@ def local_view(data):
     return result
 
 
+def locate_markdown(data):
+    value = data.get('path')
+    if not isinstance(value, str) or not value or '\x00' in value:
+        raise ValueError('请选择本机 Markdown 文件')
+    path = Path(value)
+    if not path.is_absolute() or path.suffix.lower() != '.md' or '..' in path.parts:
+        raise ValueError('请选择本机 Markdown 文件')
+    for root_id, root in ((INBOX, inbox().resolve()), *local_volumes().items()):
+        if path.is_relative_to(root):
+            verify_path(path)
+            path = path.resolve(strict=True)
+            if not path.is_relative_to(root):
+                break
+            relative = path.relative_to(root)
+            if any(part.startswith('.worknotes-') for part in relative.parts):
+                raise ValueError('请选择文件树中可见的 Markdown 文件')
+            rel = relative.as_posix()
+            resolved = file_path(root_id, rel)
+            show_hidden = any(hidden_on_disk(part) for part in (resolved, *resolved.parents)
+                              if part.is_relative_to(root) and part != root)
+            return {'root': root_id, 'rel': rel, 'show_hidden': show_hidden}
+    raise ValueError('请选择随手记录文件树可访问的本机磁盘上的笔记')
+
+
 def raw_pdf(data):
     path = local_file_path(data['root'], data['rel'])
     if path.suffix.lower() != '.pdf':
@@ -746,10 +1051,12 @@ def show_in_folder(data):
 
 
 ROUTES = {'read': note, 'save': save, 'new': create,
+          'checkpoint': checkpoint, 'recovery': note_recovery, 'recover-copy': recover_copy,
           'mkdir': mkdir, 'rename-folder': rename_folder,
           'move': move, 'delete': delete, 'capture': capture, 'task': to_task,
           'home': lambda _data: home_notes(), 'retry-import': lambda _data: recover(),
-          'explorer': explorer, 'view': local_view, 'hide-folder': hide_folder,
+          'explorer': explorer, 'view': local_view, 'locate-markdown': locate_markdown, 'hide-folder': hide_folder,
+          'colors': color_tags, 'workspace': workspace_view, 'favorites': favorites,
           'file-version': file_version, 'rename-file': rename_local_file, 'delete-file': delete_local_file,
           'show-in-folder': show_in_folder, 'open-wps': open_wps}
 

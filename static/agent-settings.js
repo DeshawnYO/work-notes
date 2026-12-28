@@ -1,5 +1,5 @@
 /* Local desktop startup and MCP permissions. */
-const agentGroups = {records: '工作日志', notes: '随手记', today: '今日工作'};
+const agentGroups = {records: '工作日志', notes: '随手记', today: '首页待办'};
 let agentSettingsSaving = false;
 let agentConfigText = '';
 
@@ -24,7 +24,7 @@ function agentSettingsContent() {
       <h2>Agent 接入（MCP）</h2>
       <label class="v25-switch">
         <input type="checkbox" role="switch" id="mcp-enabled" ${access.enabled?'checked':''} ${agentSettingsSaving?'disabled':''}>
-        <span><strong>启用本地 MCP</strong><small>工作笔记运行时可连接。接入后，查询返回的信息可能进入 Agent 使用的模型。</small></span>
+        <span><strong>启用本地 MCP</strong><small>Puppy Assistant 运行时可连接。接入后，查询返回的信息可能进入 Agent 使用的模型。</small></span>
       </label>
       <table class="agent-permissions">
         <caption>数据权限</caption>
@@ -65,7 +65,7 @@ document.addEventListener('change', async event => {
     toast(error.message,true);
   } finally {
     agentSettingsSaving = false;
-    if (state.page === 'settings' && V22.settingsTab === 'agent') {
+    if (state.page === 'settings' && ['agent','mcp'].includes(V22.settingsTab)) {
       render();
       document.getElementById(el.id)?.focus({preventScroll:true});
     }
@@ -84,7 +84,7 @@ handleV2 = async function(action, el) {
       toast('MCP 配置已复制');
     } catch {
       agentConfigText = content;
-      if (state.page === 'settings' && V22.settingsTab === 'agent') {
+      if (state.page === 'settings' && ['agent','mcp'].includes(V22.settingsTab)) {
         render();
         document.getElementById('mcp-config-text')?.select();
       }

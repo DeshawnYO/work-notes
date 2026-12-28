@@ -5,6 +5,8 @@ import richtext
 
 def subtask(data,sid=None,*,connection=None):
     with core.db(connection) as con:
+        if not con.in_transaction:
+            con.execute('BEGIN IMMEDIATE')
         old=dict(con.execute('SELECT * FROM subtasks WHERE id=?',(sid,)).fetchone() or {}) if sid else {}
         if sid and not old: raise FileNotFoundError('子事项不存在')
         tid=old.get('task_id') or data.get('task_id')
@@ -20,7 +22,7 @@ def subtask(data,sid=None,*,connection=None):
         if sid: con.execute('UPDATE subtasks SET title=?,details_html=?,completed=?,updated_at=? WHERE id=?',(title,body,complete,stamp,sid))
         else:
             sid=core.uid(); con.execute('INSERT INTO subtasks VALUES(?,?,?,?,?,?,?)',(sid,tid,title,body,complete,stamp,stamp))
-    return core.one('SELECT * FROM subtasks WHERE id=?',(sid,),connection=connection)
+        return core.one('SELECT * FROM subtasks WHERE id=?',(sid,),connection=con)
 
 
 def delete_subtask(sid):

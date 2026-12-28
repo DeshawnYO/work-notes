@@ -20,7 +20,9 @@ import app_version
 
 BACKEND = (
     'ai_archive.py', 'app_updater.py', 'app_version.py', 'core.py', 'daily_organization.py', 'data_storage.py',
-    'default_templates.py', 'macos_services.py', 'notes.py', 'note_export.py', 'office_preview.py',
+    'dog_assistant.py', 'dog_cli.py', 'agent_install.py', 'puppy.py', 'companion.py',
+    'portrait.py', 'portrait_install.py', 'portrait_files.py', 'portrait_worker.py', 'portrait_rig.py', 'portrait_cloud.py',
+    'default_templates.py', 'macos_services.py', 'notes.py', 'writing.py', 'note_export.py', 'office_preview.py',
     'project_dossier.py', 'project_requirements.py',
     'report_generation.py', 'richtext.py', 'server.py', 'v22_services.py', 'v2_data.py',
     'workbench_v2.py', 'mcp_bridge.py', 'mcp_tools.py', 'desktop_startup.py',
@@ -28,7 +30,7 @@ BACKEND = (
 CONFIG = ('build.py', 'build.sh', 'desktop.py', 'README.md',
           'requirements.txt', 'work-notes.spec')
 WEB = (
-    'app-icon.png', 'app-updater.js', 'app.js', 'appearance.js', 'floating-settings.js', 'floating.css', 'floating.html', 'floating.js', 'gsap.min.js', 'index.html', 'notes.js', 'note-markdown.js', 'task-reminders.js',
+    'app-icon.png', 'app-updater.js', 'app.js', 'appearance.js', 'companion.js', 'portrait.js', 'floating-settings.js', 'floating.css', 'floating.html', 'floating.js', 'gsap.min.js', 'index.html', 'notes.js', 'writing.js', 'note-markdown.js', 'note-preview-editor.js', 'task-reminders.js', 'reminder-actions.js', 'home-guide.js',
     'pearl.js', 'report-jobs.js', 'style.css', 'v2.js', 'v22.js',
     'v23.js', 'v25.js', 'workspace.js', 'agent-settings.js',
 )
@@ -41,6 +43,7 @@ def program_files():
     files.extend(ROOT / 'static' / file for file in WEB)
     files.extend((ROOT / 'static/licenses').glob('*.txt'))
     files.extend((ROOT / 'static/note-vendor').glob('*.js'))
+    files.extend(p for p in (ROOT / 'static/floating-pet').glob('*') if p.suffix in ('.png', '.json'))
     for file in files:
         if not file.is_file() or file.is_symlink() or not file.resolve().is_relative_to(ROOT):
             raise ValueError(f'程序文件缺失或为外部链接：{file}')

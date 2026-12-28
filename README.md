@@ -1,12 +1,12 @@
-# 工作笔记 · Work Notes
+# Puppy Assistant · 工作笔记
 
 一个以本机文件和数据为中心的个人工作管理工具：把今日待办、工作日志、项目档案与工作报告放在一起，减少重复整理。
 
-当前源码版本 **3.5.0**。新增桌面全局液态玻璃悬浮组件，随手记录支持离线 Markdown、Mermaid、公式及 Word / Excel / PPT / PDF 文档预览与一键用 WPS 打开。Windows 安装包使用系统已有的 WebView2 Runtime。[更新记录](CHANGELOG.md)
+当前源码版本 **5.11.0**（数据结构 14）。Puppy Assistant 在原工作笔记基础上加入主动工作助理、桌面伙伴、可自定义的工作习惯及 Writing 写作工作区。[更新记录](CHANGELOG.md)
 
-今日事项支持四象限拖动，导航可展开/收起；昨日事项顺延后，工作日志只保留最新计划日期。每日项目数据整理默认关闭，可选择项目、手动执行并集中查看结果。图标使用最新绿色圆形小狗与小黄鸭。保留[后台报告](docs/requirements/V2.3.2/产品设计与验收.md)、[月度需求管理](docs/requirements/V2.3.1/产品设计与验收.md)和[V2.4记录/报告交互](docs/requirements/V2.4/产品设计与验收.md)。
+首页整合四象限待办、提醒与随手记录；助理可以根据已授权的工作记录整理跟进建议和汇报提纲，不代替用户确认工作成果。基础工作管理仍可离线使用。
 
-GitHub Release 只保留最新版本供下载；历史源码标签和版本文档保留。隔离流程、浏览器及构建程序启动已有验证，实际安装升级、托盘、卸载与新电脑仍未验收。首次公开源码标签 **`v2.1.0-source.1`** 标识源码快照；追溯规则见 [版本管理](VERSIONING.md) 与 [更新记录](CHANGELOG.md)。
+GitHub 源码与安装包的发布状态独立管理。历史源码标签和版本文档保留，公开下载以 GitHub Releases 实际附件为准。5.11.0 已有本地构建与隔离验证记录，尚不能据此宣称实际安装升级、卸载与新电脑验收完成。追溯规则见 [版本管理](VERSIONING.md)。
 
 **仅允许非商业用途。** 自有代码、文档和品牌资源采用 [PolyForm Noncommercial 1.0.0](LICENSE)，版权范围见 [NOTICE.md](NOTICE.md)。允许在许可范围内阅读、研究、修改、分享与共创；商业用途不在本许可授权范围内。第三方组件保留原有许可。
 
@@ -18,10 +18,13 @@ GitHub Release 只保留最新版本供下载；历史源码标签和版本文�
 - **项目管理**：项目列表与档案，支持上传/粘贴/编辑、删除恢复、一键 AI 生成；首份全量，已有档案只读取近7天更新材料。人工保存不受模板结构限制，保留历史与冲突检查。
 - **项目需求**：每项目按月独立需求表，完整描述、首行录入、下拉修改、系统/板块历史值选择、上月未完成递延、Excel预览导入/导出及“一句话需求”AI自动入表。
 - **工作报告**：左侧显示报告列表，右侧默认显示首份报告的正文。可按指定日期创建、编辑和导出周报与月报。
+- **Puppy Assistant**：汇总工作动态、跟进与汇报机会，支持对话、可编辑的汇报提纲、定时工作习惯和本机自动整理。外发资料仍需授权。
+- **桌面陪伴**：支持桌面小狗、可自定义的伙伴与数字人，按伙伴管理对话、性格、记忆和权限；绘图及模型环境按需配置。
+- **Writing**：以列表或网格管理文章，使用 Markdown 编辑、历史版本、标题润色和随手记录转文章，支持外部文件保存与冲突保护。
 - **设置**：提供模型、模板、数据、工作时间与提醒、启动与接入和外观设置。下班前提醒默认关闭，开启后按工作日和下班时间触发。
 - **可选 AI**：本机 Ollama 或兼容 Chat Completions 的 HTTPS 接口；可限制项目仅本地处理，AI 结果需要人工核对。
 
-V2.2 沿用 V2.1 的纸白、细分割线与陶土色点缀的编辑风界面。基础工作管理不需要模型账号。
+基础工作管理不需要模型账号。可选外部 CLI 或云端模型的使用取决于账户权限、可用环境和明确授权。
 
 ## 从其他 Agent 连接
 
@@ -42,11 +45,11 @@ V2.2 沿用 V2.1 的纸白、细分割线与陶土色点缀的编辑风界面。
 
 ## 下载安装
 
-公开附件见 [GitHub Releases](https://github.com/DeshawnYO/work-notes/releases)。本地封装的信息见 [3.2.3 Windows 版本说明](releases/windows/3.2.3/README.md)。
+公开附件见 [GitHub Releases](https://github.com/DeshawnYO/work-notes/releases)。最新本地封装的信息见 [5.11.0 Windows 版本说明](releases/windows/5.11.0/README.md)；源码更新不代表对应安装附件已发布。
 
 完整目录见 [安装包与历史版本](releases/README.md)。安装前核对校验值，建议使用独立数据与项目副本试用。仅允许非商业用途。
 
-升级前同时备份数据库、外部项目文件、Markdown 目录和历史录音。3.2.0 首次启动会把旧随手记转为数据目录内的 Markdown 文件。原工作汇报的历史数据与归档文件保留。缺少 WebView2 Runtime 的电脑需要先安装该组件。[Microsoft WebView2 下载](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)
+升级前备份完整数据目录、外部项目文件、Writing 的 Markdown 与 assets 目录和其他外部归档。缺少 WebView2 Runtime 的电脑需要先安装该组件。[Microsoft WebView2 下载](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)
 
 ## 从源码运行
 
@@ -93,12 +96,12 @@ releases/             按版本组织的安装包目录、下载链接与校验�
 - [目录说明](docs/目录说明.md)：公开文件与本地归档边界。
 - [贡献指南](CONTRIBUTING.md)：Fork、分支、验证与 Pull Request。
 - [开发手册](docs/开发手册.md)：模块、数据隔离、构建与验证；部分历史资料仅保留在作者本地。
-- [设计规范](docs/DESIGN.md)：当前 V2.1 规则。
+- [设计规范](docs/DESIGN.md)：设计演进与历史规则；现行交互以 V5.11.0 开发手册及源码为准。
 - [需求方向草稿](docs/requirements/V2.0.md)：历史方向，不代表细节均已确认。
 - [Agent 工作约定](AGENTS.md)：使用编码助手前阅读。
 - [安全反馈](SECURITY.md)：敏感问题的报告方式。
 
-`static/style.css` 为生成文件。修改五份样式源码后执行 `python -B scripts/build_notebook_styles.py`，同时提交生成文件。
+`static/style.css` 为生成文件。修改样式源码后执行 `python -B scripts/build_notebook_styles.py`，同时提交生成文件。
 
 ## 共创与数据边界
 

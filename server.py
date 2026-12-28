@@ -24,6 +24,7 @@ import v22_services
 import project_requirements
 import report_generation
 import daily_organization
+import dog_assistant
 import mcp_tools
 import notes
 import desktop_startup
@@ -36,7 +37,7 @@ MCP_TOKEN = secrets.token_urlsafe(32)
 STATIC = core.HERE / "static"
 
 APPEARANCE_OPTIONS = {
-    'theme': ('light', 'tahoe', 'prism', 'celadon', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'),
+    'theme': ('workbench', 'light', 'tahoe', 'prism', 'celadon', 'ink-paper', 'dark', 'ocean', 'forest', 'sand', 'garden', 'auto'),
     'density': ('regular', 'comfy', 'compact'),
     'motion': ('full', 'reduced'),
 }
@@ -46,7 +47,7 @@ FLOATING_ORIENTATIONS = ('horizontal', 'vertical')
 
 
 def floating_widget_settings(data=None):
-    """Preferences for the desktop global floating toolbar; stored in settings."""
+    """Preferences for the desktop pet; stored in settings."""
     try:
         saved = json.loads(core.setting('floating_widget', '{}'))
     except (TypeError, ValueError):
@@ -125,7 +126,16 @@ def desktop_busy():
     jobs = core.one("SELECT 1 FROM ai_archive_jobs WHERE status IN ('排队中','运行中','取消中') LIMIT 1")
     jobs = jobs or core.one("SELECT 1 FROM dossier_jobs WHERE status='整理中' LIMIT 1")
     jobs = jobs or core.one("SELECT 1 FROM report_jobs WHERE status IN ('排队中','运行中','取消中') LIMIT 1")
-    return bool(jobs) or daily_organization.RUN_LOCK.locked()
+    return bool(jobs) or daily_organization.RUN_LOCK.locked() or dog_assistant.busy()
+
+
+def run_dog_assistant():
+    while True:
+        try:
+            dog_assistant.tick()
+        except Exception:
+            print("Dog Assistant 后台暂时无法处理任务，将在下次循环重试")
+        time.sleep(4)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -203,14 +213,31 @@ class Handler(BaseHTTPRequestHandler):
             return
         path, query = self.get_query()
         try:
+            if path.startswith('/api/dog-assistant') and self.headers.get("X-Workbench-Token") != TOKEN:
+                return self.send_data({"error": "会话已失效，请刷新工作台"}, 403)
             if path in ("/", "/floating"):
                 template = "index.html" if path == "/" else "floating.html"
                 page = (STATIC / template).read_text(encoding="utf-8").replace("__SESSION_TOKEN__", TOKEN).replace("__PRODUCT_VERSION__", app_version.VERSION)
                 page = page.replace('__APPEARANCE__', html.escape(json.dumps(appearance_settings()), quote=True))
                 return self.send_data(page, content_type="text/html; charset=utf-8")
-            if path == '/app-icon.png':
-                return self.send_data((STATIC/'app-icon.png').read_bytes(),content_type='image/png')
-            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/note-markdown.js", "/task-reminders.js", "/agent-settings.js", "/app-updater.js", "/floating-settings.js", "/floating.js", "/floating.css", "/gsap.min.js", "/style.css"):
+            if path == '/mist.svg':
+                return self.send_data((STATIC/'mist.svg').read_bytes(), content_type='image/svg+xml')
+            if path in ('/app-icon.png', '/dog-assistant.png', '/puppy-welcome.png'):
+                return self.send_data((STATIC/path[1:]).read_bytes(),content_type='image/png')
+            if path in ('/dog-assistant.js','/puppy.js','/reminder-actions.js','/home-guide.js'):
+                return self.send_data((STATIC/path[1:]).read_bytes(),content_type='text/javascript; charset=utf-8')
+            if path == '/api/dog-assistant':
+                return self.send_data(dog_assistant.list_state())
+            if path == '/api/dog-assistant/export':
+                fmt = query.get('format', 'md')
+                value, mime = dog_assistant.export(query.get('id', ''), fmt)
+                name = urllib.parse.quote('Puppy-Assistant-秘书成果.' + fmt)
+                return self.send_data(value, content_type=mime, extra={'Content-Disposition': "attachment; filename*=UTF-8''" + name})
+            if re.fullmatch(r'/floating-pet/(real-(?:sit|sad|lie|happy|walk|run|curious|down|turn|play|sleep|stretch|yawn|lick)|sit|think|lie|walk|run|play|ring|icon-bone|icon-ball|icon-treat)\.png', path):
+                return self.send_data((STATIC / path[1:]).read_bytes(), content_type='image/png')
+            if path == '/floating-pet/manifest.json':
+                return self.send_data((STATIC / path[1:]).read_bytes(), content_type='application/json; charset=utf-8')
+            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/note-markdown.js", "/note-preview-editor.js", "/task-reminders.js", "/agent-settings.js", "/app-updater.js", "/companion.js", "/portrait.js", "/floating-settings.js", "/floating.js", "/floating.css", "/gsap.min.js", "/style.css", "/writing.js"):
                 mime = "text/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
                 return self.send_data((STATIC / path[1:]).read_bytes(), content_type=mime)
             if re.fullmatch(r'/note-vendor/[a-z-]+\.js', path):
@@ -220,7 +247,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/appearance':
                 return self.send_data(appearance_settings())
             if path == '/api/floating-widget':
+                import companion
+                import portrait
                 return self.send_data({
+                    'portrait': portrait.active(), 'partners': portrait.choices(),
+                    'companion':companion.desktop(),
                     'settings': floating_widget_settings(),
                     'appearance': appearance_settings(),
                     'projects': core.rows("SELECT id,name,local_only FROM projects WHERE deleted_at IS NULL ORDER BY name"),
@@ -275,7 +306,9 @@ class Handler(BaseHTTPRequestHandler):
                           "removed_projects":core.rows('SELECT id,name FROM projects WHERE deleted_at IS NOT NULL'),
                           "projects": core.rows("SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY name"),
                           "goals": core.rows("SELECT * FROM goals ORDER BY week_start DESC,created_at DESC"),
-                          "tasks": core.rows("SELECT * FROM tasks ORDER BY updated_at DESC"),
+                          "tasks": core.rows("""SELECT id,title,details,details_html,project_id,goal_id,important,urgent,
+                                              status,planned_date,due_date,followup_date,is_interrupt,created_at,completed_at
+                                              FROM tasks ORDER BY updated_at DESC"""),
                           "carryover": core.carryover_state(),
                           "task_reminder_schedule": core.task_reminder_settings(),
                           "logs": core.rows("SELECT * FROM logs ORDER BY event_date DESC,created_at DESC LIMIT 200"),
@@ -290,6 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                           "scratch_notes":notes.home_notes(),
                           "scratch_pending":notes.migration_pending(),
                           "product_version":app_version.VERSION,
+                          "guide_seen":core.setting("home_guide_version")==app_version.VERSION,
                           "mcp_access": mcp_tools.settings(), "desktop_startup": desktop_startup.settings(),
                           "floating_widget": floating_widget_settings(),
                           "app_update": app_updater.public_status()}
@@ -385,7 +419,7 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get('Host') != f'{HOST}:{PORT}' or self.headers.get('Origin') is not None
                 or self.headers.get('Sec-Fetch-Site') is not None or not token.isascii()
                 or not secrets.compare_digest(token, MCP_TOKEN)):
-            return self.send_data({'error': '工作笔记 MCP 连接校验失败，请重新连接'}, 403)
+            return self.send_data({'error': 'Puppy Assistant MCP 连接校验失败，请重新连接'}, 403)
         try:
             if self.headers.get_content_type() != 'application/json':
                 raise ValueError('MCP 请求格式无效')
@@ -423,6 +457,76 @@ class Handler(BaseHTTPRequestHandler):
                 project_dossier.project(query.get('project_id',''))
                 return self.send_data(project_dossier.extract_upload(query.get('name',''),self.read_body()))
             data = self.read_json() if self.command != "DELETE" else {}
+            if self.command == "POST" and path == "/api/writing":
+                import writing
+                try:
+                    return self.send_data(writing.dispatch(data))
+                except writing.Conflict as exc:
+                    return self.send_data({"error": str(exc)}, 409)
+            if self.command == "POST" and path == "/api/dog-assistant/setup":
+                return self.send_data(dog_assistant.agent_setup(data))
+            if self.command == "POST" and path == "/api/dog-assistant/login-agent":
+                return self.send_data(dog_assistant.agent_setup({"agent":data.get("agent"),"step":"login"}))
+            if self.command == "POST" and path == "/api/dog-assistant/probe":
+                return self.send_data(dog_assistant.probe_agent(data))
+            if self.command == "POST" and path == "/api/portrait":
+                import portrait
+                return self.send_data(portrait.dispatch(data))
+            if self.command == "POST" and path == "/api/companion":
+                import companion
+                return self.send_data(companion.dispatch(data))
+            if self.command == "POST" and path == "/api/dog-assistant/puppy":
+                import puppy
+                try:
+                    return self.send_data(puppy.dispatch(data))
+                except puppy.ChatUnavailable as exc:
+                    return self.send_data({"error":str(exc),"code":"chat_unavailable"},502)
+            if self.command == "POST" and path == "/api/dog-assistant/check":
+                return self.send_data(dog_assistant.check_tools())
+            if self.command == "POST" and path == "/api/dog-assistant/settings":
+                return self.send_data(dog_assistant.save_settings(data))
+            if self.command == "POST" and path == "/api/dog-assistant/action":
+                return self.send_data(dog_assistant.action(data))
+            if path == '/api/notes/search' and self.command == 'POST':
+                words = notes.search_words(data)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.close_connection = True
+                try:
+                    for batch in notes.search_files(words, bool(data.get('show_hidden'))):
+                        self.wfile.write((json.dumps(batch, ensure_ascii=False) + '\n').encode('utf-8'))
+                except (ConnectionError, OSError):
+                    pass
+                return
+            if path == '/api/report-word' and self.command == 'POST':
+                report = core.one('SELECT * FROM reports WHERE id=?', (data['id'],))
+                if not report:
+                    raise FileNotFoundError('报告不存在')
+                directory = notes.verify_path(core.DATA / 'exports')
+                directory.mkdir(exist_ok=True)
+                prefix = ('月报' if report['kind'] == '月报' else '周报') + '-' + date.fromisoformat(report['period_start']).isoformat()
+                if 'open' in data:
+                    token = data['open']
+                    if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{32}', token):
+                        raise ValueError('无效的导出文件')
+                    target = notes.at(directory, f'{prefix}-{token}.docx')
+                    if not target.is_file():
+                        raise FileNotFoundError('导出文件已移动，请重新生成')
+                    if os.name == 'nt':
+                        os.startfile(str(target))
+                    elif core.sys.platform == 'darwin':
+                        from macos_services import open_file
+                        open_file(target)
+                    else:
+                        raise ValueError('请从导出目录打开文件')
+                    return self.send_data({'opened': True})
+                token = core.uid()
+                target = notes.at(directory, f'{prefix}-{token}.docx')
+                notes.atomic_write(target, core.report_docx(report))
+                return self.send_data({'token': token, 'path': str(target)})
             if path == '/api/notes/export-word' and self.command == 'POST':
                 from note_export import word_export
                 body, name = word_export(data)
@@ -430,12 +534,23 @@ class Handler(BaseHTTPRequestHandler):
                                       extra={"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(name)})
             if path.startswith('/api/notes/') and self.command == 'POST':
                 return self.send_data(notes.dispatch(path.rsplit('/', 1)[-1], data))
+            if path == '/api/home-guide' and self.command == 'POST':
+                if data.get("version")!=app_version.VERSION:
+                    raise ValueError("版本已更新，请重新打开工作台")
+                core.put_setting("home_guide_version",app_version.VERSION)
+                return self.send_data({"ok":True})
+            if path == '/api/task-reminders/close' and self.command == 'POST':
+                return self.send_data(core.close_date_reminder(data))
             if path == '/api/task-reminders/status' and self.command == 'POST':
                 return self.send_data(core.task_reminder_state())
             if path == '/api/task-reminders/settings' and self.command == 'POST':
                 return self.send_data(core.task_reminder_settings(data))
             if path == '/api/task-reminders/ack' and self.command == 'POST':
                 return self.send_data(core.acknowledge_task_reminder(data))
+            if path == '/api/task-reminders/ack-deadlines' and self.command == 'POST':
+                return self.send_data(core.acknowledge_deadlines(data))
+            if path == '/api/task-reminders/ack-followups' and self.command == 'POST':
+                return self.send_data(core.acknowledge_followups(data))
             if path == '/api/reports/start' and self.command == 'POST':
                 return self.send_data(report_generation.start_report(data))
             if path == '/api/reports/manual' and self.command == 'POST':
@@ -493,7 +608,14 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/tasks/") and self.command == "PATCH":
                 return self.send_data(core.update_task(path.rsplit("/", 1)[1], data))
             if path.startswith("/api/tasks/") and self.command == "DELETE":
-                return self.send_data(core.delete_task(path.rsplit("/", 1)[1]))
+                options = self.read_json() if int(self.headers.get('Content-Length', '0')) else {}
+                if not isinstance(options, dict):
+                    raise ValueError('删除请求格式不正确')
+                try:
+                    result = core.delete_task(path.rsplit('/', 1)[1], expected_subtask_ids=options.get('expected_subtask_ids'))
+                except core.TaskDeleteConflict as conflict:
+                    return self.send_data({'error': str(conflict), 'subtask_ids': conflict.subtask_ids}, 409)
+                return self.send_data(result)
             if path == "/api/logs" and self.command == "POST":
                 return self.send_data(core.create_log(data))
             if path.startswith("/api/logs/") and self.command == "PATCH":
@@ -596,6 +718,7 @@ def create_server():
     try:
         core.init_db()
         report_generation.recover_jobs()
+        dog_assistant.recover()
         notes.recover()
     except BaseException:
         server.server_close()
@@ -608,10 +731,11 @@ def serve(server):
     try:
         mcp_tools.publish_endpoint(server.server_port, MCP_TOKEN)
     except OSError as exc:
-        print(f'无法发布工作笔记 MCP 连接：{exc}')
+        print(f'无法发布 Puppy Assistant MCP 连接：{exc}')
     desktop_startup.initialize()
     if os.environ.get('PERSONAL_WORKBENCH_DISABLE_SCHEDULER') != '1':
         threading.Thread(target=run_scheduled, daemon=True).start()
+        threading.Thread(target=run_dog_assistant, daemon=True).start()
     try:
         server.serve_forever()
     finally:

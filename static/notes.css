@@ -28,7 +28,7 @@
 }
 .notes-pane-head h2 { margin: 0; font-size: 13px; white-space: nowrap; font-weight: 700; }
 .notes-pane-actions,.notes-detail-actions { display: flex; flex: none; align-items: center; gap: 3px; }
-.notes-pane-head .text-btn { font-size: 11px; padding: 4px 5px; white-space: nowrap; }
+.notes-pane-head .text-btn { font-size: 12px; padding: 4px 5px; white-space: nowrap; }
 .notes-pane-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 5px; overscroll-behavior: contain; scrollbar-width: thin; }
 .notes-tree-row {
   display: flex; align-items: center; min-width: 0; gap: 2px; min-height: 29px;
@@ -46,29 +46,33 @@
 .notes-node-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes-tree-arrow { display: grid; place-items: center; width: 13px; flex: 0 0 13px; }
 .notes-item svg,.notes-icon svg { flex: none; width: 14px; height: 14px; }
-.notes-item small { font-size: 10px; white-space: nowrap; color: var(--ink3); }
+.notes-item small { font-size: 12px; white-space: nowrap; color: var(--ink3); }
 .notes-icon {
   width: 24px; flex: 0 0 24px; height: 26px; padding: 0; display: inline-grid; place-items: center; border: 0; border-radius: 6px;
   background: transparent; color: inherit; cursor: pointer;
 }
 .notes-icon:hover,.notes-icon:focus-visible,.notes-icon[aria-pressed="true"] { background: var(--hover-bg, var(--soft)); color: var(--accent-deep); }
+.notes-icon[data-action="notes-favorite"][aria-pressed="true"] { color: var(--accent-deep); }
+.notes-icon[data-action="notes-favorite"][aria-pressed="true"] svg { fill: currentColor; }
+.notes-favorites { margin: 7px 0; padding: 6px 0; border-block: 1px solid var(--line); }
+.notes-favorites h3 { margin: 0 0 4px; padding-inline: 9px; color: var(--ink3); font-size: 12px; font-weight: 650; }
 .notes-tree-hint { padding-inline-start: calc(15px + min(var(--depth), 10) * 11px); margin: 5px 0 7px; color: var(--ink3); font-size: 12px; }
 .notes-title { min-width: 0; }
 .notes-detail-head .notes-title { flex: 1; }
 .notes-title h2,.notes-title p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes-title h2 { font-size: 13px; font-weight: 700; }
-.notes-title p { font-size: 10px; color: var(--ink3); }
+.notes-title p { font-size: 12px; color: var(--ink3); }
 .notes-modes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--groove-bg, var(--soft)); }
 .notes-modes button {
   border: 0; padding: 4px 7px; min-height: 26px; border-radius: 5px;
-  white-space: nowrap; background: transparent; color: var(--ink2); font-size: 11px;
+  white-space: nowrap; background: transparent; color: var(--ink2); font-size: 12px;
 }
 .notes-modes button[aria-pressed="true"] { color: var(--accent-deep); font-weight: 700; background: var(--surface-solid, var(--surface)); }
-.notes-detail-actions :is(.primary-btn,.outline-btn,.text-btn) { min-height: 29px; padding: 4px 7px; font-size: 11px; white-space: nowrap; }
+.notes-detail-actions :is(.primary-btn,.outline-btn,.text-btn) { min-height: 29px; padding: 4px 7px; font-size: 12px; white-space: nowrap; }
 .notes-export-button,.notes-wps-button { display: inline-flex; align-items: center; gap: 5px; }
 .notes-export-button .ui-icon,.notes-wps-button .ui-icon { width: 13px; height: 13px; }
 .notes-detail-actions .notes-wps-button { padding: 4px 11px; border-radius: 999px; font-weight: 620; }
-.notes-editor-frame { flex: 1; min-height: 0; display: flex; background: var(--surface-solid, var(--surface)); }
+.notes-editor-frame { position: relative; flex: 1; min-height: 0; display: flex; background: var(--surface-solid, var(--surface)); }
 #notes-editor,#notes-preview,.notes-text,.notes-image,.office-word-view,.office-ppt-view {
   height: 100%; width: 100%; max-width: none; min-height: 0; padding: 14px clamp(14px, 2vw, 32px);
   overflow: auto; overscroll-behavior: contain; margin: 0; box-sizing: border-box;
@@ -90,21 +94,21 @@
 .office-excel-view { flex: 1; width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .office-sheet-tabs { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--nav-bg, var(--soft)); overflow-x: auto; flex: none; scrollbar-width: thin; }
 .office-sheet-tab { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--surface-solid, var(--surface)); color: var(--ink2); border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 560; white-space: nowrap; cursor: pointer; }
-.office-sheet-tab small { font-size: 10.5px; opacity: .7; }
+.office-sheet-tab small { font-size: 12px; opacity: .7; }
 .office-sheet-tab.active { background: var(--blue, var(--accent)); border-color: transparent; color: #fff; font-weight: 650; }
 .office-excel-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .office-excel-grid { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .office-excel-grid th,.office-excel-grid td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 5px 9px; white-space: pre-wrap; max-width: 340px; overflow-wrap: anywhere; vertical-align: middle; }
-.office-excel-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--nav-bg, var(--soft)); color: var(--ink2); font-weight: 650; text-align: center; font-size: 11.5px; }
+.office-excel-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--nav-bg, var(--soft)); color: var(--ink2); font-weight: 650; text-align: center; font-size: 12px; }
 .office-excel-grid .excel-rownum,.office-excel-grid .excel-corner { position: sticky; left: 0; z-index: 1; background: var(--nav-bg, var(--soft)); color: var(--ink3); font-weight: 600; text-align: center; width: 42px; min-width: 42px; }
 .office-excel-grid .excel-corner { z-index: 3; }
 .office-excel-grid td.is-num { text-align: right; }
 .office-excel-grid tbody tr:hover td { background: var(--hover-bg, var(--soft)); }
-.office-trunc-hint { flex: none; padding: 5px 12px; font-size: 11.5px; color: var(--ink3); background: var(--soft); border-top: 1px solid var(--line-soft); }
+.office-trunc-hint { flex: none; padding: 5px 12px; font-size: 12px; color: var(--ink3); background: var(--soft); border-top: 1px solid var(--line-soft); }
 .office-ppt-view { display: flex; flex-direction: column; gap: 18px; background: var(--groove-bg, var(--soft)); }
 .office-slide-card { width: min(920px, 100%); margin: 0 auto; border: 1px solid var(--line-strong, var(--line)); border-radius: 16px; background: var(--surface-solid, var(--surface)); box-shadow: 0 6px 22px rgba(15,28,46,.07); padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; }
 .office-slide-head { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line-soft); padding-bottom: 10px; }
-.office-slide-badge { flex: none; font-size: 11.5px; font-weight: 680; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft, var(--soft)); color: var(--blue, var(--accent)); }
+.office-slide-badge { flex: none; font-size: 12px; font-weight: 680; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft, var(--soft)); color: var(--blue, var(--accent)); }
 .office-slide-head h3 { margin: 0; font-size: 17px; font-weight: 700; color: var(--ink); line-height: 1.35; }
 .office-slide-body { display: flex; flex-direction: column; gap: 10px; min-height: 90px; }
 .office-slide-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
@@ -118,9 +122,23 @@
   border: 0; border-radius: 0; resize: none; background: transparent; color: var(--ink);
   font: 14px/1.65 var(--font-mono, monospace); tab-size: 4; box-shadow: none; outline-offset: -2px;
 }
+#notes-editor:focus,#notes-editor:focus-visible {
+  outline: none; border-color: transparent; background: transparent; box-shadow: none;
+}
 .notes-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 #notes-preview { max-width: none; width: 100%; font-size: 15px; line-height: 1.72; overflow-wrap: anywhere; }
 #notes-preview>:first-child { margin-top: 0; }
+#notes-preview [data-note-edit-group] { min-height: 1.72em; outline: none; cursor: text; caret-color: var(--accent-deep); }
+#notes-preview [data-note-edit-group] > :first-child { margin-top: 0; }
+#notes-preview [data-note-edit-group] a { cursor: text; }
+#notes-preview [data-note-edit-group] input[type=checkbox] { cursor: pointer; }
+.note-format-toolbar { position: absolute; z-index: 7; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--line-strong, var(--line)); border-radius: 8px; background: var(--surface-solid, var(--surface)); box-shadow: var(--e2); }
+.note-format-toolbar[hidden],.note-style-menu[hidden] { display: none; }
+.note-format-toolbar button { min-height: 28px; min-width: 29px; padding: 3px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); white-space: nowrap; }
+.note-format-toolbar button:hover,.note-format-toolbar button[aria-pressed="true"] { background: var(--hover-bg, var(--soft)); color: var(--accent-deep); }
+.note-style-menu { display: grid; position: absolute; top: calc(100% + 4px); left: 0; min-width: 122px; max-height: min(285px, 42dvh); overflow: auto; padding: 4px; border: 1px solid var(--line-strong, var(--line)); border-radius: 8px; background: var(--surface-solid, var(--surface)); box-shadow: var(--e2); }
+.note-format-toolbar.opens-up .note-style-menu { top: auto; bottom: calc(100% + 4px); }
+.note-style-menu button { text-align: left; }
 #notes-preview table,.note-export-sheet table { min-width: 0; width: 100%; table-layout: auto; }
 .note-diagram {
   width: 100%; overflow-x: auto; padding: 16px; margin: 14px 0; border: 1px solid var(--line);
@@ -152,10 +170,24 @@
   #notes-print-sheet img { max-height: 242mm; }
 }
 #notes-preview img,.notes-image img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.notes-editor-frame img { cursor: zoom-in; }
+.note-image-zoom { margin-inline-start: 5px; vertical-align: top; }
+.note-zoom-dialog { width: min(94vw, 1480px); max-width: none; height: 90dvh; max-height: none; padding: 0; }
+.note-zoom-dialog[open] { display: flex; flex-direction: column; }
+.note-zoom-head,.note-zoom-controls { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.note-zoom-head { justify-content: space-between; }
+.note-zoom-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-zoom-controls { justify-content: center; }
+.note-zoom-controls button { min-width: 40px; min-height: 32px; }
+.note-zoom-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.note-zoom-scroll.is-pdf { display: flex; padding: 0; }
+.note-zoom-scroll > img { display: block; max-width: none; max-height: none; margin: 0 auto; object-fit: contain; }
+.note-zoom-scroll > :is(.document-body,.notes-text,.office-excel-view,.office-ppt-view) { max-width: none; height: auto; overflow: visible; }
+.note-zoom-scroll .office-excel-scroll { overflow: visible; }
 .notes-image { display: grid; place-items: start center; }
 .notes-status {
   min-height: 25px; padding: 2px 10px; border-top: 1px solid var(--line-soft);
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--ink3);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink3);
 }
 .notes-no-file { display: grid; place-items: center; flex: 1; min-width: 0; padding: 8px; color: var(--ink3); font-size: 13px; text-align: center; }
 .notes-mobile-back,.notes-detail-head [data-mobile-back] { display: none; }
@@ -167,6 +199,8 @@
 .notes-capture-title:hover { color: var(--accent-deep); }
 .notes-pending { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 10px; font-size: 12px; background: var(--accent-soft); }
 .notes-capture-summary { color: var(--ink2); margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.scratch-note-content { cursor: text; }
+.scratch-inline-edit textarea { display: block; width: 100%; min-height: 128px; margin-top: 6px; resize: vertical; font: inherit; }
 .v2-question p { white-space: pre-line; overflow-wrap: anywhere; }
 
 @media (max-width: 720px) {

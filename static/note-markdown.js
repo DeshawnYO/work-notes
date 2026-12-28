@@ -25,6 +25,7 @@ function noteVendor(name) {
 function noteMathToken(source, display) {
   return `<span class="note-math${display ? ' note-math-block' : ''}" data-note-math="${attr(source)}">${esc(source)}</span>`;
 }
+const noteFenceLanguage = info => info.trim().split(/\s/, 1)[0].toLowerCase().replace(/^\{\.|^\./, '').replace(/\}$/, '');
 
 async function getNoteMarkdownParser() {
   if (noteMarkdownParser) return noteMarkdownParser;
@@ -61,7 +62,7 @@ async function getNoteMarkdownParser() {
   const code = parser.renderer.rules.fence;
   parser.renderer.rules.fence = (tokens, i, options, env, renderer) => {
     const item = tokens[i];
-    const language = item.info.trim().split(/\s/, 1)[0].toLowerCase().replace(/^\{\.|^\./, '').replace(/\}$/, '');
+    const language = noteFenceLanguage(item.info);
     if (language === 'mermaid') {
       const index = env.diagrams.push(item.content) - 1;
       return `<div class="note-diagram" data-note-mermaid="${index}">正在渲染图表…</div>`;
@@ -77,12 +78,13 @@ async function getNoteMarkdownParser() {
       const check = first.content.match(/^\[([ xX])\][ \t]+/);
       if (!check) continue;
       first.content = first.content.slice(check[0].length);
-      const box = new state.Token('html_inline', '', 0);
+      const box = new state.Token('note_task_box', '', 0);
       box.content = `<input type="checkbox" disabled${check[1] === ' ' ? '' : ' checked'}> `;
       state.tokens[i-2].attrJoin('class', 'note-task-item');
       item.children.unshift(box);
     }
   });
+  parser.renderer.rules.note_task_box = (tokens, i) => tokens[i].content;
   noteMarkdownParser = parser;
   return parser;
 }
@@ -218,11 +220,13 @@ async function renderNoteMath(container) {
     }
   }
 }
-async function renderNoteDocument(container, file, value) {
+async function renderNoteDocument(container, file, value, editable = false) {
   const parser = await getNoteMarkdownParser();
   const diagrams = [];
-  const fragment = window.DOMPurify.sanitize(parser.render(value, {diagrams}), {
-    ALLOWED_TAGS: noteTags, ALLOWED_ATTR: noteAttrs, ALLOW_DATA_ATTR: false, RETURN_DOM_FRAGMENT: true,
+  const session = editable ? notePreviewMarkup(parser, value, {diagrams}) : null;
+  const fragment = window.DOMPurify.sanitize(session?.markup ?? parser.render(value, {diagrams}), {
+    ALLOWED_TAGS: noteTags, ALLOWED_ATTR: session ? [...noteAttrs,'data-note-edit-group'] : noteAttrs,
+    ALLOW_DATA_ATTR: false, RETURN_DOM_FRAGMENT: true,
     ADD_URI_SAFE_ATTR: ['data-note-mermaid','data-note-math'],
   });
   for (const node of fragment.querySelectorAll('[style], [align]')) {
@@ -234,6 +238,12 @@ async function renderNoteDocument(container, file, value) {
       node.style.textAlign = align;
     }
   }
+  if (session) {
+    for (const node of fragment.querySelectorAll('a,img')) {
+      node.dataset.noteLinkIndex = session.originalLinks.length;
+      session.originalLinks.push({destination:node.getAttribute(node.tagName === 'IMG' ? 'src' : 'href'), title:node.title});
+    }
+  }
   noteAnchors(fragment, 'note-document-' + (++noteRenderId) + '-');
   for (const input of fragment.querySelectorAll('input')) {
     if (input.type === 'checkbox') input.disabled = true;
@@ -243,10 +253,12 @@ async function renderNoteDocument(container, file, value) {
     const source = noteImageSource(file, img.getAttribute('src'));
     if (source) {
       img.src = source;
-      img.addEventListener('error', () => img.replaceWith(document.createTextNode(img.alt || '［图片无法读取］')), {once: true});
-    } else img.replaceWith(document.createTextNode(img.alt || '［图片无法读取］'));
+      if (!session) img.addEventListener('error', () => img.replaceWith(document.createTextNode(img.alt || '［图片无法读取］')), {once: true});
+    } else if (session) img.removeAttribute('src');
+    else img.replaceWith(document.createTextNode(img.alt || '［图片无法读取］'));
   }
   container.replaceChildren(fragment);
+  if (session && container.isConnected) bindNotePreviewEditor(container, session);
   await Promise.all([renderNoteDiagrams(container, diagrams), renderNoteMath(container)]);
   return container.querySelectorAll('.note-render-error').length;
 }
@@ -255,8 +267,33 @@ function paintNoteMarkdown(file, value) {
   const preview = document.getElementById('notes-preview');
   if (!preview) return;
   const top = preview.scrollTop || N.position.preview;
-  void renderNoteDocument(preview, file, value).then(() => {
-    if (preview.isConnected) preview.scrollTop = top;
+  const editable = N.previewEditing;
+  void renderNoteDocument(preview, file, value, editable).then(() => {
+    if (!preview.isConnected) return;
+    if (editable) {
+      preview.scrollTop = top;
+      if (N.focusPreviewEditor) {
+        N.focusPreviewEditor = false;
+        const surfaces = [...preview.querySelectorAll('[contenteditable="true"]')];
+        const closest = surfaces.find(node => node.getBoundingClientRect().bottom >= preview.getBoundingClientRect().top);
+        (closest || surfaces[0])?.focus({preventScroll:true});
+      }
+      return;
+    }
+    for (const image of preview.querySelectorAll('img')) {
+      const anchor = image.closest('a') || image;
+      if (anchor.nextElementSibling?.hasAttribute('data-note-image-zoom')) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'notes-icon note-image-zoom';
+      button.dataset.noteImageZoom = '';
+      button.title = '放大图片';
+      button.setAttribute('aria-label', image.alt ? '放大图片：' + image.alt : '放大图片');
+      button.innerHTML = uiIcon('fullscreen');
+      anchor.after(button);
+      image.addEventListener('error', () => button.remove(), {once: true});
+    }
+    preview.scrollTop = top;
   }).catch(error => {
     preview.textContent = error.message;
     preview.setAttribute('role', 'alert');

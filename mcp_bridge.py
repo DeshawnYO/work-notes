@@ -24,7 +24,7 @@ def choice(description, *values):
     return string(description, enum=list(values))
 
 
-ID = string('工作笔记返回的记录编号', 100)
+ID = string('Puppy Assistant 返回的记录编号', 100)
 PROJECT = string('现有项目名称或编号，可用 find_projects 查询')
 DAY = string('日期（YYYY-MM-DD）', 10, format='date')
 WORD = string('关键词')
@@ -69,17 +69,17 @@ TOOLS = {spec['name']: (group, create, spec) for group, create, spec in (
     tool('today', 'list_tasks', '查今日或指定日期的事项及单层子事项。scope=all 时跨日期按项目、状态等筛选。按编号查询时无需指定日期。',
          {'id': ID, 'date': DAY, 'scope': choice('日期范围，默认 day', 'day', 'all'),
           'project': PROJECT, 'status': choice('事项状态', *TASK_STATUSES),
-          'quadrant': choice('重要与紧急', '重要紧急', '重要不紧急', '不重要紧急', '不重要不紧急', '待判断'),
+          'quadrant': choice('行动分区', '必办推进', '深度攻坚', '等待跟进', '顺手杂事', '重要紧急', '重要不紧急', '不重要紧急', '不重要不紧急', '待判断'),
           'keyword': WORD, **PAGE}),
     tool('today', 'add_task', '新增事项。计划日期默认今天，未指定象限时为待判断。',
          {'title': TITLE, 'details': TEXT, 'project': PROJECT, 'goal_id': ID,
           'planned_date': DAY, 'due_date': DAY, 'followup_date': DAY,
-          'quadrant': choice('重要与紧急', '重要紧急', '重要不紧急', '不重要紧急', '不重要不紧急', '待判断'),
+          'quadrant': choice('行动分区', '必办推进', '深度攻坚', '等待跟进', '顺手杂事', '重要紧急', '重要不紧急', '不重要紧急', '不重要不紧急', '待判断'),
           'is_interrupt': {'type': 'boolean', 'description': '是否为临时插单'}},
          ('title',), create=True),
     tool('today', 'add_subtask', '给现有事项新增单层子事项。请用查询得到的父事项编号。',
          {'task_id': ID, 'title': TITLE, 'details': TEXT}, ('task_id', 'title'), create=True),
-    tool('today', 'list_goals', '查工作笔记的周目标和月目标。默认查本周及本月，可按目标编号、日期、周期和项目筛选。',
+    tool('today', 'list_goals', '查 Puppy Assistant 的周目标和月目标。默认查本周及本月，可按目标编号、日期、周期和项目筛选。',
          {'id': ID, 'date': DAY, 'period': PERIOD, 'project': PROJECT, 'keyword': WORD, **PAGE}),
     tool('today', 'add_goal', '新增周目标或月目标。日期默认今天，并归入所在周或月。',
          {'title': TITLE, 'period': PERIOD, 'date': DAY, 'project': PROJECT},
@@ -95,7 +95,7 @@ def backend_call(endpoint, name, arguments):
                 or len(token) != 43 or not token.isascii()):
             raise ValueError
     except (OSError, TypeError, ValueError, KeyError) as exc:
-        raise ValueError('未连接到工作笔记，请打开工作笔记并检查 Agent 接入设置。') from exc
+        raise ValueError('未连接到 Puppy Assistant，请打开 Puppy Assistant 并检查 Agent 接入设置。') from exc
     connection = http.client.HTTPConnection('127.0.0.1', port, timeout=15)
     body = json.dumps({'name': name, 'arguments': arguments}, ensure_ascii=False).encode('utf-8')
     try:
@@ -105,11 +105,11 @@ def backend_call(endpoint, name, arguments):
         response = connection.getresponse()
         result = json.loads(response.read())
     except (OSError, ValueError, http.client.HTTPException) as exc:
-        raise ValueError('工作笔记连接中断，请检查程序是否正在运行；若重试新增，请沿用原请求编号。') from exc
+        raise ValueError('Puppy Assistant 连接中断，请检查程序是否正在运行；若重试新增，请沿用原请求编号。') from exc
     finally:
         connection.close()
     if response.status != 200:
-        raise ValueError(result.get('error', '工作笔记调用失败'))
+        raise ValueError(result.get('error', 'Puppy Assistant 调用失败'))
     return result
 
 

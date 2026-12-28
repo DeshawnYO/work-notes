@@ -6,7 +6,7 @@ function organizationConfig(){return V25.settingsDraft||state.data.auto_organize
 function v25SettingsDirty(){const a=V25.settingsDraft,b=state.data?.auto_organize;return Boolean(a&&b&&(a.enabled!==b.enabled||String(a.archive_hour)!==String(b.archive_hour)||a.project_ids.join('|')!==b.project_ids.join('|')))}
 function organizationFields(){
   const c=organizationConfig();
-  return `<label class="v25-switch"><input id="auto-organize-enabled" type="checkbox" role="switch" ${c.enabled?'checked':''}><span><strong>每日自动整理项目数据</strong><small>默认关闭 · 仅在工作笔记运行时整理</small></span></label>
+  return `<label class="v25-switch"><input id="auto-organize-enabled" type="checkbox" role="switch" ${c.enabled?'checked':''}><span><strong>每日自动整理项目数据</strong><small>默认关闭 · 仅在 Puppy Assistant 运行时整理</small></span></label>
   <div class="field"><label for="archive-hour">每日整理时间</label><select id="archive-hour">${Array.from({length:24},(_,h)=>`<option value="${h}" ${String(h)===String(c.archive_hour)?'selected':''}>${String(h).padStart(2,'0')}:00</option>`).join('')}</select></div>
   <fieldset class="v25-project-checks"><legend>整理项目范围</legend><p class="hint">勾选后保存；同一范围也用于手动整理。</p>${state.data.projects.map(p=>`<label><input type="checkbox" data-organize-project="${attr(p.id)}" ${c.project_ids.includes(p.id)?'checked':''}><span>${esc(p.name)}</span></label>`).join('')||'<p class="hint">请先添加项目。</p>'}</fieldset>
   <p class="hint">汇总工作台已登记的当日事项、工作日志与需求更新，在项目的「_项目档案 / 每日进展」中保存独立结果。自动整理关闭后仍可手动运行。退出后会在下次启动时补齐最近一个整理日。</p>

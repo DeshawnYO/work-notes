@@ -17,7 +17,7 @@ body{margin:0;font:13.5px/1.55 var(--sans);background:var(--bg);color:var(--ink)
 button,input,select,textarea{font-family:var(--sans);max-width:100%}
 button{cursor:pointer;line-height:1.4}button:disabled{cursor:default}
 h1,h2,h3,h4,strong{font-family:var(--sans);letter-spacing:0}
-button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .icon-sprite{position:absolute;width:0;height:0;overflow:hidden}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* 应用外框：整幅视口，无卡片式外壳。 */
@@ -28,7 +28,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .brand{display:flex;gap:10px;align-items:center;padding:0 10px 22px;color:var(--ink)}
 .brand-mark{display:block;width:22px;height:26px;color:var(--accent);flex:none}.brand-mark svg{width:100%;height:100%}
 .brand strong{font-size:15px;font-weight:650;letter-spacing:.02em;white-space:nowrap;display:block}
-.brand small{display:block;color:var(--ink4);font-size:9px;letter-spacing:.14em;margin-top:3px}
+.brand small{display:block;color:var(--ink4);font-size:12px;letter-spacing:.14em;margin-top:3px}
 .nav-list{display:grid;gap:2px}
 .nav-item{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:8px 10px;border:0;border-left:2px solid transparent;border-radius:0 6px 6px 0;background:transparent;color:var(--ink2);font-size:13px;text-align:left}
 .nav-item:hover{background:#EDEDE7;color:var(--ink)}
@@ -36,9 +36,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .nav-item .nav-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none}
 .nav-item .nav-icon svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .sidebar-bottom{margin-top:auto;display:grid;gap:2px;padding-top:14px;border-top:1px solid var(--line)}
-.sidebar-toggle{border:0;background:transparent;color:var(--ink3);font-size:11px;padding:7px 10px;text-align:left;border-radius:6px}
+.sidebar-toggle{border:0;background:transparent;color:var(--ink3);font-size:12px;padding:7px 10px;text-align:left;border-radius:6px}
 .sidebar-toggle:hover{background:#EDEDE7;color:var(--ink)}
-.local-state{display:flex;align-items:center;gap:7px;padding:8px 10px;font-size:11px;color:var(--ink3)}
+.local-state{display:flex;align-items:center;gap:7px;padding:8px 10px;font-size:12px;color:var(--ink3)}
 .status-dot{width:6px;height:6px;border-radius:50%;background:#7C9A6D;flex:none}
 .sidebar-collapsed .sidebar{width:64px;padding-left:10px;padding-right:10px}
 .sidebar-collapsed .brand{padding:0 6px 22px;justify-content:center}
@@ -65,17 +65,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .date-pop-nav{width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--ink2);display:inline-grid;place-items:center;cursor:pointer}
 .date-pop-nav:hover{background:var(--hover-bg,var(--soft));color:var(--ink)}
 .date-pop-nav .ui-icon{width:15px;height:15px}
-.date-pop-today{border:1px solid var(--line);background:var(--soft);color:var(--ink2);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600;cursor:pointer;margin-left:2px}
+.date-pop-today{border:1px solid var(--line);background:var(--soft);color:var(--ink2);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer;margin-left:2px}
 .date-pop-today:hover{border-color:var(--blue,var(--accent));color:var(--blue,var(--accent))}
 .date-pop-weekdays,.date-pop-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
 .date-pop-weekdays{margin-bottom:4px}
-.date-pop-weekdays span{text-align:center;font-size:11px;color:var(--ink3);padding:3px 0}
+.date-pop-weekdays span{text-align:center;font-size:12px;color:var(--ink3);padding:3px 0}
 .date-pop-day{height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:var(--ink);font-size:12.5px;font-weight:520;font-variant-numeric:tabular-nums;cursor:pointer;display:inline-grid;place-items:center}
 .date-pop-day:hover{background:var(--hover-bg,var(--soft))}
 .date-pop-day.is-outside{color:var(--ink4,var(--ink-soft));opacity:.58}
 .date-pop-day.is-today:not(.is-selected){color:var(--blue,var(--accent));font-weight:700;box-shadow:inset 0 0 0 1.5px var(--blue,var(--accent))}
 .date-pop-day.is-selected{background:var(--blue,var(--accent));color:#fff;font-weight:680;box-shadow:0 3px 10px rgba(37,99,235,.28)}
-.notebook-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line-soft);padding-top:8px;font-size:10px;color:var(--ink4)}
+.notebook-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line-soft);padding-top:8px;font-size:12px;color:var(--ink4)}
 .footer-local{display:inline-flex;align-items:center;gap:6px}
 .footer-local>.ui-icon{width:12px;height:12px;color:var(--ink4)}
 /* 按钮体系：深色实心主按钮、白底细边次按钮、文字按钮。 */
@@ -97,14 +97,14 @@ button:disabled{opacity:.45}
  .danger-text:hover:not(:disabled){color:var(--danger);background:#FBF3F1}
 }
 /* 表单控件 */
-input[type=text],input[type=date],input[type=month],input[type=number],input[type=password],input[type=datetime-local],input[type=search],textarea,select{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);min-width:0;min-height:34px;padding:8px 11px;color:var(--ink);font-size:13px}
+input[type=text],input[type=date],input[type=month],input[type=number],input[type=password],input[type=datetime-local],input[type=search],input[type=time],input[type=url],textarea,select{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);min-width:0;min-height:34px;padding:8px 11px;color:var(--ink);font-size:13px;transition:border-color 160ms ease,box-shadow 160ms ease,background-color 160ms ease}
 input::placeholder,textarea::placeholder{color:var(--ink4)}
-input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);outline:0}
+input:not([type=checkbox]):not([type=radio]):not([type=file]):focus,input:not([type=checkbox]):not([type=radio]):not([type=file]):focus-visible,select:focus,select:focus-visible,textarea:focus,textarea:focus-visible{border-color:color-mix(in srgb,var(--accent) 64%,transparent);box-shadow:0 0 0 3.5px color-mix(in srgb,var(--accent) 17%,transparent);outline:none}
 textarea{line-height:1.7}
 input[type=checkbox]{accent-color:var(--ink);width:15px;height:15px;margin:0}
 .field{min-width:0;display:grid;gap:5px}
 .field label{color:var(--ink2);font-size:12px;font-weight:500}
-.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 .form-grid .full,.field.full{grid-column:1/-1}
 .form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;flex-wrap:wrap}
 .checkbox-row{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink2)}
@@ -128,12 +128,15 @@ input[type=checkbox]{accent-color:var(--ink);width:15px;height:15px;margin:0}
 .empty-page-shadow{fill:var(--soft);stroke:var(--line)}
 .empty-pencil{fill:var(--accent-soft);stroke:var(--ink3)}
 /* 标签 */
-.pill{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;background:var(--soft);color:var(--ink3)}
+.pill{display:inline-block;font-size:12px;padding:1px 6px;border-radius:4px;background:var(--soft);color:var(--ink3)}
 .pill.project{background:var(--accent-soft);color:var(--accent-deep)}
 .pill.interrupt{background:#FAF3E3;color:var(--warning)}
 .pill.wait{background:var(--soft);color:var(--ink3)}
+.pill.followup{background:var(--soft);color:var(--ink2)}
+.pill.followup.is-due{background:rgba(245,158,11,.16);color:#B45309;font-weight:600}
+.pill.followup.is-overdue{background:rgba(239,68,68,.14);color:#C81E1E;font-weight:600}
 /* 弹窗与提示 */
-dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 18px 50px #1B1B1826;width:min(660px,94vw);max-height:88dvh;overflow-y:auto;padding:24px 26px;color:var(--ink)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 18px 50px #1B1B1826;width:min(660px,94vw);max-height:88dvh;overflow-x:hidden;overflow-y:auto;padding:24px 26px;color:var(--ink)}
 dialog::backdrop{background:#1B1B1838}
 .modal-inner h2{font-size:18px;font-weight:650;margin:0 0 6px}
 .modal-inner>p{font-size:12.5px;color:var(--ink3);margin:0 0 16px;line-height:1.7}
@@ -152,7 +155,7 @@ dialog::backdrop{background:#1B1B1838}
 .folder-drives{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .folder-drive{border:1px solid var(--line);background:var(--surface);color:var(--ink2);border-radius:6px;padding:4px 9px;font-size:12px}
 .folder-drive:hover{border-color:var(--ink4);color:var(--ink)}
-.folder-location{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink3);margin-bottom:6px;overflow-wrap:anywhere}
+.folder-location{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink3);margin-bottom:6px;overflow-wrap:anywhere}
 .folder-entries{max-height:220px;overflow-y:auto;display:grid;gap:1px}
 .folder-entry{display:flex;gap:9px;align-items:center;width:100%;border:0;background:transparent;color:var(--ink);font-size:12.5px;padding:7px 9px;border-radius:6px;text-align:left}
 .folder-entry:hover{background:var(--soft)}

@@ -13,12 +13,15 @@ from pathlib import Path
 
 import core
 import notes
+import richtext
 import workbench_v2
 from mcp_bridge import GROUPS, TOOLS
 
 ENDPOINT = Path(os.environ.get('PERSONAL_WORKBENCH_MCP_ENDPOINT') or
                 core.DATA / '.worknotes-mcp.json').resolve()
 QUADRANTS = {
+    '必办推进': (1, 1), '深度攻坚': (1, 0),
+    '等待跟进': (0, 1), '顺手杂事': (0, 0),
     '重要紧急': (1, 1), '重要不紧急': (1, 0),
     '不重要紧急': (0, 1), '不重要不紧急': (0, 0),
     '紧急且重要': (1, 1), '不紧急但重要': (1, 0),
@@ -366,13 +369,13 @@ def invoke(data):
             con.execute('BEGIN IMMEDIATE' if adds_record else 'BEGIN')
             access = settings(connection=con)
             if not access['enabled']:
-                raise PermissionError('工作笔记 MCP 接入已关闭')
+                raise PermissionError('Puppy Assistant MCP 接入已关闭')
             if group is None:
                 allowed = any(flag for key in ('records', 'today') for flag in access[key].values())
             else:
                 allowed = access[group]['add' if adds_record else 'read']
             if not allowed:
-                raise PermissionError('请先在工作笔记的「Agent 接入」中授予相应权限')
+                raise PermissionError('请先在 Puppy Assistant 的「Agent 接入」中授予相应权限')
             result = create(con, name, args) if adds_record else QUERIES[name](con, args)
         if name == 'add_scratch_note':
             notes.finish_capture(result['record']['id'])

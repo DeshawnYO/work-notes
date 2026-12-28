@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 REQUIRED=('settings','projects','tasks','goals','logs','reports')
-MANAGED=('backups','exports','attachments','个人记录','.major-recovery','meeting-audio','随手记录')
+MANAGED=('backups','exports','attachments','个人记录','.major-recovery','meeting-audio','随手记录','portraits')
 
 def inspect_data(folder):
     root=Path(folder).expanduser().resolve()
@@ -15,7 +15,7 @@ def inspect_data(folder):
     with closing(sqlite3.connect(database.as_uri()+'?mode=ro',uri=True,timeout=30)) as con:
         if con.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise ValueError('数据文件完整性检查未通过，请使用备份恢复')
         tables={r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if not set(REQUIRED).issubset(tables):raise ValueError('该文件不是完整的工作笔记数据，请重新选择')
+        if not set(REQUIRED).issubset(tables):raise ValueError('该文件不是完整的 Puppy Assistant 数据，请重新选择')
         counts={table:con.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in REQUIRED}
         for table in ('meeting_recordings', 'scratch_notes'):
             if table in tables:

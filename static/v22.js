@@ -34,8 +34,7 @@ projectsView=function(){
   const markup=v22LegacyProjects();const container=document.createElement('div');container.innerHTML=markup;
   const subtitle=container.querySelector('.page-head p');if(subtitle)subtitle.textContent='管理项目档案与需求清单，支持 Excel 导入导出。';
   const tabs=container.querySelector('.project-detail>.tabs');
-  if(state.projectTab==='文件'){if(tabs)tabs.innerHTML='<button class="outline-btn" data-action="v22-return-dossier">返回项目档案</button>';}
-  else if(tabs)tabs.innerHTML=['档案','需求'].map(tab=>`<button class="tab ${state.projectTab===tab?'active':''}" data-action="project-tab" data-tab="${tab}">${tab==='档案'?'项目档案':'需求管理'}</button>`).join('');
+  if(tabs)tabs.innerHTML=['档案','需求','文件'].map(tab=>`<button class="tab ${state.projectTab===tab?'active':''}" data-action="project-tab" data-tab="${tab}">${{档案:'项目档案',需求:'需求管理',文件:'项目文件'}[tab]}</button>`).join('');
   return container.innerHTML;
 };
 

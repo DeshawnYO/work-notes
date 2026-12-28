@@ -1,0 +1,223 @@
+/* ==========================================================================
+   Motion & Interaction Layer  ·  工作笔记 4.3.1
+   三层架构的第二层：语义 token + 组件交互增强。
+   规则：
+     1. 本文件只写「动效与交互反馈」，不改颜色、尺寸、布局。
+     2. 主题材质差异只在 token 层覆盖（--motion-scale / --lift-distance 等），
+        禁止在此写 :root[data-theme=xxx] .component { 硬编码 }。
+     3. 位移/缩放类动效受「完整动效」守卫；颜色/透明度过渡始终保留。
+     4. 按压缩放由 pearl.js 的 GSAP 负责，此处不重复声明 transform，避免冲突。
+   动效强度：适中档（位移 ≤12px，缩放 0.955–0.99，时长 140/260/480ms）
+   ========================================================================== */
+
+/* ── 1. Token ─────────────────────────────────────────────────────────── */
+:root {
+  /* 时长 */
+  --motion-fast: 140ms;
+  --motion-base: 260ms;
+  --motion-slow: 480ms;
+
+  /* 曲线 */
+  --ease-enter: cubic-bezier(.16, 1, .3, 1);      /* 进入：快起慢收 */
+  --ease-exit: cubic-bezier(.7, 0, .84, 0);        /* 退出：慢起快收 */
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);  /* 回弹 */
+  --ease-glide: cubic-bezier(.16, 1, .3, 1);       /* 位移滑块 */
+
+  /* 幅度（适中档） */
+  --lift-distance: 8px;
+  --lift-distance-sm: 4px;
+  --press-scale: .955;
+  --hover-scale: 1.012;
+
+  /* 触控热区 */
+  --tap-min: 44px;
+
+  /* 主题材质系数：由各主题覆盖，不改结构 */
+  --motion-scale: 1;
+  --motion-blur: 0px;
+
+  /* 交互描边与焦点环（用中性墨色，主题可覆盖） */
+  --focus-ring: 2px solid var(--accent, var(--green, #1f7a4d));
+  --focus-ring-offset: 2px;
+}
+
+/* ── 2. 降级守卫 ─────────────────────────────────────────────────────── */
+/* 用户在「外观设置 → 动态效果」选择「减少动效」时的全局降级。
+   现有代码只对 prefers-reduced-motion 做了兜底，手动选择未覆盖。
+   用极短时长而非 none，保证依赖 transitionend 的逻辑仍然触发。 */
+:root[data-motion=reduced] *,
+:root[data-motion=reduced] *::before,
+:root[data-motion=reduced] *::after {
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important;
+  scroll-behavior: auto !important;
+}
+:root[data-motion=reduced] :is(.task-card, .panel, .goals-panel, .note-card, .quadrant):hover {
+  transform: none !important;
+}
+
+/* ── 3. 按钮：统一过渡与焦点环 ───────────────────────────────────────── */
+:is(.primary-btn, .outline-btn, .quiet-btn, .danger-btn, .text-btn) {
+  transition:
+    background-color var(--motion-fast) linear,
+    border-color var(--motion-fast) linear,
+    color var(--motion-fast) linear,
+    box-shadow var(--motion-base) var(--ease-enter),
+    opacity var(--motion-fast) linear;
+}
+:is(.primary-btn, .outline-btn, .quiet-btn, .danger-btn, .text-btn):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+/* 次级按钮 hover：描边扩散（比涟漪更轻，避免全站涟漪泛滥） */
+@media (hover: hover) {
+  :is(.outline-btn, .quiet-btn):not(:disabled):hover {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #1f7a4d) 12%, transparent);
+  }
+}
+
+/* ── 4. 任务卡：列表项不做位移，避免相邻分隔线断裂 ───────────────────── */
+.task-card,
+.undecided-row {
+  transition:
+    background-color var(--motion-fast) linear,
+    box-shadow var(--motion-base) var(--ease-enter),
+    opacity var(--motion-base) linear;
+  position: relative;
+}
+.task-card::before,
+.undecided-row::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent, var(--green, #1f7a4d));
+  opacity: 0;
+  transform: scaleY(.4);
+  transition: opacity var(--motion-fast) linear, transform var(--motion-base) var(--ease-enter);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .task-card:hover::before,
+  .undecided-row:hover::before { opacity: .55; transform: scaleY(1); }
+}
+.task-card:focus-visible,
+.undecided-row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+/* 完成态：划线与淡出同步，避免文字突变 */
+.task-card .task-title,
+.undecided-row .task-title {
+  transition: color var(--motion-base) linear;
+}
+
+/* ── 5. 复选框：视觉保持原尺寸，热区扩到 44px ─────────────────────────── */
+.task-card-head input[type=checkbox],
+.task-checkbox {
+  position: relative;
+  cursor: pointer;
+}
+.task-card-head input[type=checkbox]::after,
+.task-checkbox::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+}
+.task-card-head input[type=checkbox]:focus-visible,
+.task-checkbox:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ── 6. 独立卡片：允许抬升（与列表项区分） ────────────────────────────── */
+@media (hover: hover) {
+  :is(.panel, .goals-panel, .note-card, .pearl-theme-card):not(.is-static):hover {
+    transform: translateY(calc(var(--lift-distance-sm) * -1));
+    transition: transform var(--motion-base) var(--ease-enter), box-shadow var(--motion-base) var(--ease-enter);
+  }
+}
+
+/* ── 7. 折叠展开：高度过渡 ───────────────────────────────────────────── */
+details > summary { transition: color var(--motion-fast) linear; }
+details > summary:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+details::details-content {
+  block-size: 0;
+  overflow: hidden;
+  transition: block-size var(--motion-base) var(--ease-enter), content-visibility var(--motion-base) allow-discrete;
+}
+details[open]::details-content { block-size: auto; }
+
+/* ── 8. 导航项：颜色过渡（滑块由 pearl.js 负责） ───────────────────────── */
+.nav-item {
+  transition:
+    background-color var(--motion-fast) linear,
+    color var(--motion-fast) linear,
+    border-color var(--motion-fast) linear,
+    opacity var(--motion-fast) linear;
+}
+.nav-item:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+
+/* ── 9. 优先级 chip 与分段控件 ───────────────────────────────────────── */
+.priority-chip,
+.pearl-segmented button {
+  transition:
+    background-color var(--motion-fast) linear,
+    border-color var(--motion-fast) linear,
+    color var(--motion-fast) linear;
+}
+.priority-chip:focus-visible,
+.pearl-segmented button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* ── 10. 弹窗 backdrop 与 Toast ───────────────────────────────────────── */
+dialog::backdrop {
+  transition: opacity var(--motion-base) linear;
+  opacity: 0;
+}
+dialog[open]::backdrop { opacity: 1; }
+#toast {
+  transition: opacity var(--motion-base) linear, transform var(--motion-base) var(--ease-spring);
+}
+
+/* ── 11. 骨架屏 ───────────────────────────────────────────────────────── */
+.skeleton {
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--ink, #101418) 6%, transparent) 25%,
+    color-mix(in srgb, var(--ink, #101418) 12%, transparent) 37%,
+    color-mix(in srgb, var(--ink, #101418) 6%, transparent) 63%);
+  background-size: 400% 100%;
+  animation: motion-skeleton 1.4s ease infinite;
+  border-radius: 6px;
+}
+@keyframes motion-skeleton {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* ── 12. 完整动效守卫：位移/缩放类仅在完整动效下启用 ──────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion=reduced]) .task-just-added {
+    animation: motion-task-in var(--motion-slow) var(--ease-enter) both;
+  }
+  :root:not([data-motion=reduced]) .subtasks-revealed {
+    animation: motion-reveal var(--motion-fast) var(--ease-enter) both;
+  }
+}
+@keyframes motion-task-in {
+  from { opacity: 0; transform: translateY(var(--lift-distance-sm)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes motion-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

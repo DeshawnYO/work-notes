@@ -6,17 +6,21 @@
   const skip = () => reducedQuery.matches || appearance.value.motion === 'reduced' || document.hidden || !window.gsap;
   const ease = { reveal: 'expo.out', glide: 'power4.out', exit: 'power2.in', settle: 'back.out(1.6)' };
   const liquidThemes = [
+    ['workbench', '一体平面', '薄荷绿与水墨山景 · 独立消息栏和对话栏'],
     ['tahoe', '晴光浮岛', '浅色晨曦液态玻璃 · 左悬浮岛与顶周历'],
     ['prism', '曜石棱镜', '深空光学液态玻璃 · 顶悬浮坞与满宽三栏'],
     ['celadon', '水墨琉璃', '东方青瓷液态玻璃 · 极简图标轨与一体桌板'],
+    ['ink-paper', '暖灰墨蓝', '暖灰背景、墨蓝操作与淡暖鼠标光晕'],
   ];
   const themes = [['light','珍珠浅色'],['dark','曜石深色'],['ocean','雾蓝'],['forest','森林'],['sand','暖砂'],['garden','花园手记'],['auto','跟随系统']];
   let appearanceNotice = '';
   const segmented = (key, options) => `<div class="pearl-segmented" role="group" aria-label="${key === 'density' ? '内容密度' : '动态效果'}">${options.map(([value, label]) => `<button type="button" data-action="pearl-preference" data-key="${key}" data-value="${value}" aria-pressed="${appearance.value[key] === value}">${label}</button>`).join('')}</div>`;
   function themeCardMarkup(id, label, desc = '') {
-    const previewInner = id === 'prism'
+    const previewInner = id === 'workbench'
+      ? '<span class="wb-prev-top"><i></i><b></b></span><span class="wb-prev-body"><i></i><b></b><em></em></span>'
+      : id === 'prism'
       ? '<span class="lg-prev-dock"><i></i><b></b><i></i></span><span class="lg-prev-cols"><em></em><em></em><em></em></span>'
-      : id === 'celadon'
+      : id === 'celadon' || id === 'ink-paper'
       ? '<span class="lg-prev-slim"><i></i><i></i><i></i></span><span class="lg-prev-wings"><b></b><em></em></span>'
       : id === 'tahoe'
       ? '<span class="lg-prev-island"><i></i><i></i><i></i></span><span class="lg-prev-stage"><b></b><em></em></span>'
@@ -24,7 +28,7 @@
     return `<button type="button" class="pearl-theme-card ${desc ? 'lg-theme-card' : ''}" role="radio" aria-checked="${appearance.value.theme === id}" tabindex="${appearance.value.theme === id ? '0' : '-1'}" data-action="pearl-theme" data-theme="${id}" aria-label="${label}"><span class="pearl-theme-preview" data-preview="${id}" aria-hidden="true">${previewInner}</span><span class="lg-theme-meta"><span><strong>${label}</strong>${desc ? `<small>${desc}</small>` : ''}</span><span class="pearl-theme-check" aria-hidden="true">✓</span></span></button>`;
   }
   function appearanceContent() {
-    return `<div class="pearl-appearance"><section class="panel"><h2>液态玻璃风格（Liquid Glass）</h2><p class="hint">三套独立光学材质与空间骨架，切换后立即生效并保存在本机。可随时在液态玻璃与经典外观之间自由切换。</p><div class="pearl-theme-grid lg-theme-grid" role="radiogroup" aria-label="液态玻璃主题">${liquidThemes.map(([id, label, desc]) => themeCardMarkup(id, label, desc)).join('')}</div></section><section class="panel"><h2>经典外观</h2><p class="hint">保留原有珍珠玻璃、深色及插画外观；跟随系统会随操作系统自动切换浅色与深色。</p><div class="pearl-theme-grid" role="radiogroup" aria-label="经典界面主题">${themes.map(([id, label]) => themeCardMarkup(id, label)).join('')}</div></section><section class="panel"><div class="pearl-preference"><div><strong>内容密度</strong><p class="hint">调整列表间距、卡片留白与控件高度。</p></div>${segmented('density',[['comfy','宽松'],['regular','标准'],['compact','紧凑']])}</div><div class="pearl-preference"><div><strong>动态效果</strong><p class="hint">页面入场、导航滑动、按钮反馈与弹窗展开。系统的减少动态效果设置始终优先。</p></div>${segmented('motion',[['full','完整动效'],['reduced','减少动效']])}</div></section><p class="hint" id="pearl-preference-status" role="status">${esc(appearanceNotice)}</p></div>`;
+    return `<div class="pearl-appearance"><section class="panel"><h2>工作台主题</h2><p class="hint">点击主题即可预览，选择会保存在本机。</p><div class="pearl-theme-grid lg-theme-grid" role="radiogroup" aria-label="液态玻璃主题">${liquidThemes.map(([id, label, desc]) => themeCardMarkup(id, label, desc)).join('')}</div></section><section class="panel"><h2>经典外观</h2><p class="hint">保留原有珍珠玻璃、深色及插画外观；跟随系统会随操作系统自动切换浅色与深色。</p><div class="pearl-theme-grid" role="radiogroup" aria-label="经典界面主题">${themes.map(([id, label]) => themeCardMarkup(id, label)).join('')}</div></section><section class="panel"><div class="pearl-preference"><div><strong>内容密度</strong><p class="hint">调整列表间距、卡片留白与控件高度。</p></div>${segmented('density',[['comfy','宽松'],['regular','标准'],['compact','紧凑']])}</div><div class="pearl-preference"><div><strong>动态效果</strong><p class="hint">页面入场、导航滑动、按钮反馈与弹窗展开。系统的减少动态效果设置始终优先。</p></div>${segmented('motion',[['full','完整动效'],['reduced','减少动效']])}</div></section><p class="hint" id="pearl-preference-status" role="status">${esc(appearanceNotice)}</p></div>`;
   }
   const legacySettings = settingsView;
   settingsView = function() {
@@ -87,6 +91,12 @@
   const sidebar = document.querySelector('.sidebar');
   const thumb = sidebar.querySelector('.pearl-nav-thumb');
   const topbar = document.querySelector('.pearl-topbar');
+  if (!topbar.querySelector('.wb-topbar-left')) {
+    const left = document.createElement('div');
+    left.className = 'wb-topbar-left';
+    left.innerHTML = '<span class="wb-top-brand"><svg class="ui-icon" aria-hidden="true"><use href="#i-records"/></svg><strong>工作笔记</strong></span>';
+    topbar.prepend(left);
+  }
   function syncThumb(instant = false) {
     const active = sidebar.querySelector('.nav-item.active');
     if (!active || matchMedia('(max-width:767px)').matches) return;
@@ -139,6 +149,7 @@
     scroll.addEventListener('scroll', syncTopbar, { passive: true }); syncTopbar();
     syncThumb();
     syncAppearanceControls();
+    revealCompleted(); tweenNumbers(); pulseNav();
     const tabs = main.querySelector('.settings-tabs'), targetTab = tabs?.querySelector('.tab.active');
     if (tabs && targetTab && !skip()) {
       tabs.classList.add('pearl-sliding');
@@ -154,7 +165,8 @@
     if (skip() || !changed) return;
     const items = [...scroll.children];
     pageTimeline = gsap.timeline({ delay: ghost ? .12 : 0 });
-    pageTimeline.fromTo(main.querySelector('.page-head'), { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: .62, ease: ease.reveal, clearProps: 'opacity,transform' }, 0);
+    const actions=main.querySelector('.page-head:not(.is-empty)');
+    if(actions)pageTimeline.fromTo(actions, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: .62, ease: ease.reveal, clearProps: 'opacity,transform' }, 0);
     if (items.length) pageTimeline.fromTo(items, { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: .72, stagger: .045, ease: ease.reveal, clearProps: 'opacity,transform' }, .04);
   };
 
@@ -247,4 +259,69 @@
   reducedQuery.addEventListener('change', () => { if (skip()) finishMotion(); });
   document.addEventListener('work-notes-appearance', () => { if (skip()) finishMotion(); syncAppearanceControls(); requestAnimationFrame(() => syncThumb(true)); });
   if (!skip()) gsap.fromTo('.brand,.nav-list,.pearl-topbar>*', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: .6, stagger: .06, ease: ease.reveal, clearProps: 'opacity,transform' });
+
+  // ── 交互增强（阶段 2）──────────────────────────────────────────────────
+  // 约束：所有变更都走 mutate → load → render 全量重渲染，DOM 会被替换。
+  // 因此动效一律在重渲染后以「标记式入场」实现，不依赖原节点、不改业务逻辑。
+  // 全部受 skip() 守卫，motion=reduced 与系统减少动态效果时自动降级。
+
+  // 1) 完成反馈：勾选后重渲染，对刚完成的事项做淡入与标题归位
+  const completedIds = new Set();
+  document.addEventListener('change', event => {
+    const box = event.target.closest('.task-checkbox, .daily-task-checkbox');
+    if (!box || !box.checked || !box.dataset.id) return;
+    completedIds.add(box.dataset.id);
+  }, true);
+
+  function revealCompleted() {
+    if (!completedIds.size) return;
+    const ids = [...completedIds];
+    completedIds.clear();
+    if (skip()) return;
+    ids.forEach(id => {
+      const card = document.querySelector(`[data-task-id="${CSS.escape(id)}"]`);
+      if (!card || !card.classList.contains('completed')) return;
+      const title = card.querySelector('.task-title, .daily-task-title');
+      gsap.fromTo(card, { opacity: .3 }, { opacity: 1, duration: .46, ease: ease.reveal, clearProps: 'opacity' });
+      if (title) gsap.fromTo(title, { x: -8 }, { x: 0, duration: .52, ease: ease.settle, clearProps: 'transform' });
+    });
+  }
+
+  // 2) 统计数字：仅在文本真正变化时反馈，跨重渲染用签名比对
+  let numberSignature = '';
+  function tweenNumbers() {
+    const nodes = [...document.querySelectorAll('.matrix-total, .task-count')];
+    if (!nodes.length) return;
+    const signature = nodes.map(node => node.textContent).join('|');
+    const changed = numberSignature && numberSignature !== signature;
+    numberSignature = signature;
+    if (!changed || skip()) return;
+    nodes.forEach(node => gsap.fromTo(node,
+      { opacity: .4, y: 4 },
+      { opacity: 1, y: 0, duration: .38, ease: ease.settle, clearProps: 'opacity,transform' }));
+  }
+
+  // 3) 移动端底部导航：桌面滑块在 ≤767px 被跳过，这里补一个轻量切换反馈
+  let lastActiveNav = null;
+  function pulseNav() {
+    if (skip() || !matchMedia('(max-width:767px)').matches) return;
+    const active = document.querySelector('.sidebar .nav-item.active');
+    if (!active || active === lastActiveNav) return;
+    const first = lastActiveNav === null;
+    lastActiveNav = active;
+    if (first) return;
+    gsap.fromTo(active, { scale: .9 }, { scale: 1, duration: .42, ease: ease.settle, clearProps: 'transform' });
+  }
+
+  // 4) Toast 退场：app.js 在 4100ms 直接切 display，这里提前做淡出衔接
+  let toastExitTimer = 0;
+  const toastWithEnter = toast;
+  toast = function(message, isError = false) {
+    toastWithEnter(message, isError);
+    clearTimeout(toastExitTimer);
+    if (skip()) return;
+    toastExitTimer = setTimeout(() => {
+      gsap.to(toastBox, { opacity: 0, y: 8, duration: .3, ease: ease.exit });
+    }, 3700);
+  };
 })();

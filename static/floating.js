@@ -1,8 +1,7 @@
-/* Global Desktop Floating Bar & Lightweight Quick-Capture Controller */
+/* Desktop quick-capture controller */
 (() => {
   const TOKEN = document.querySelector('meta[name="workbench-token"]')?.content || '';
   const params = new URLSearchParams(location.search);
-  const mode = params.get('mode') === 'capture' ? 'capture' : 'bar';
   const root = document.getElementById('float-app');
   const hasNative = Boolean(window.chrome?.webview);
 
@@ -37,7 +36,7 @@
     today: '',
     activeCaptureKind: params.get('kind') || 'task',
     drafts: {task: '', note: '', requirement: ''},
-    taskPriority: '00', // Default: 不紧急不重要 per user confirmation
+    taskPriority: '00', // Default: 顺手杂事 per user confirmation
     taskProjectId: '',
     reqProjectId: '',
     reqRequestId: null,
@@ -48,18 +47,12 @@
   };
 
   const PRIORITY_CYCLES = [
-    ['00', '不紧急不重要'],
-    ['11', '紧急且重要'],
-    ['10', '不紧急但重要'],
-    ['01', '紧急但不重要'],
+    ['00', '顺手杂事'],
+    ['11', '必办推进'],
+    ['10', '深度攻坚'],
+    ['01', '等待跟进'],
     ['?', '待判断'],
   ];
-
-  const BUTTON_LABELS = {
-    task: '录入待办事项',
-    note: '录入随手记录',
-    requirement: '录入需求',
-  };
 
   function iconMarkup(kind) {
     return `<svg aria-hidden="true"><use href="#i-ft-${kind}"/></svg>`;
@@ -67,6 +60,7 @@
 
   async function refreshState() {
     const info = await api('/api/floating-widget');
+    PetCompanion.appearance(info.portrait,info.companion.kind);
     state.settings = info.settings;
     state.projects = info.projects || [];
     state.models = info.models || [];
@@ -84,120 +78,89 @@
     return info;
   }
 
-  /* ── Mode 1: Floating Toolbar Pill ─────────────────────────────────────── */
-  if (mode === 'bar') {
-    let idleTimer = 0;
-    let activeHighlight = '';
-
-    function resetIdle() {
-      const bar = root.querySelector('.float-bar');
-      bar?.classList.remove('is-idle');
-      clearTimeout(idleTimer);
-      if (!activeHighlight) {
-        idleTimer = setTimeout(() => {
-          root.querySelector('.float-bar')?.classList.add('is-idle');
-        }, 3200);
-      }
-    }
-
-    function computeBarSize() {
-      const count = Math.max(1, state.settings.buttons.length);
-      const mainAxis = 21 + count * 32 + (count - 1) * 4;
-      const crossAxis = 40;
-      return state.settings.orientation === 'vertical'
-        ? {w: crossAxis, h: mainAxis}
-        : {w: mainAxis, h: crossAxis};
-    }
-
-    function renderBar() {
-      const vertical = state.settings.orientation === 'vertical';
-      const buttons = state.settings.buttons;
-      root.innerHTML = `<div class="float-bar ${vertical ? 'is-vertical' : ''}" role="toolbar" aria-label="工作笔记快捷悬浮栏">
-        <span class="float-grip" title="按住拖动位置 · 右键更多选项" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        ${buttons.map(kind => `<button type="button" class="float-btn ${activeHighlight === kind ? 'is-active' : ''}" data-kind="${kind}" title="${esc(BUTTON_LABELS[kind])}（右键可关闭悬浮窗）" aria-label="${esc(BUTTON_LABELS[kind])}">${iconMarkup(kind)}</button>`).join('')}
-      </div>`;
-      const size = computeBarSize();
-      post(`float-bar-state:${state.settings.enabled ? '1' : '0'}:${size.w}:${size.h}:${state.settings.orientation}`);
-      resetIdle();
-    }
-
-    let dragCandidate = null;
-    document.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
-      if (event.target.closest('.float-grip')) {
-        event.preventDefault();
-        post('float-drag');
-        return;
-      }
-      const btn = event.target.closest('.float-btn');
-      if (btn) {
-        dragCandidate = {x: event.screenX, y: event.screenY, kind: btn.dataset.kind, dragged: false};
-      }
-    });
-
-    document.addEventListener('pointermove', event => {
-      resetIdle();
-      if (!dragCandidate || dragCandidate.dragged) return;
-      if (Math.hypot(event.screenX - dragCandidate.x, event.screenY - dragCandidate.y) > 5) {
-        dragCandidate.dragged = true;
-        post('float-drag');
-      }
-    });
-
-    window.addEventListener('pointerup', () => {
-      if (dragCandidate && !dragCandidate.dragged) {
-        post('float-open:' + dragCandidate.kind);
-      }
-      dragCandidate = null;
-    });
-
-    document.addEventListener('pointerenter', resetIdle);
-    document.addEventListener('pointerleave', resetIdle);
-
-    document.addEventListener('contextmenu', event => {
-      event.preventDefault();
-      post('float-menu');
-    });
-
-    if (hasNative) {
-      window.chrome.webview.addEventListener('message', async event => {
-        const msg = event.data;
-        if (msg === 'sync' || msg?.type === 'sync') {
-          try {
-            await refreshState();
-            renderBar();
-          } catch {}
-        } else if (msg?.type === 'active-kind') {
-          activeHighlight = msg.kind || '';
-          renderBar();
-        }
-      });
-    }
-
-    refreshState().then(renderBar).catch(() => renderBar());
-    return;
-  }
-
-  /* ── Mode 2: Quick-Capture Card ────────────────────────────────────────── */
   function syncCaptureHeight() {
-    requestAnimationFrame(() => {
+    const measure = () => {
       const card = root.querySelector('.capture-card');
       if (card) {
         const h = Math.ceil(card.getBoundingClientRect().height);
         post(`float-capture-height:${Math.max(76, h)}`);
       }
-    });
+    };
+    measure();
+    requestAnimationFrame(measure);
   }
 
   function currentDraftValue() {
     return (state.drafts[state.activeCaptureKind] || '').trim();
   }
 
+
+  const puppyPost = body=>api('/api/dog-assistant/puppy',{method:'POST',body});
+  let snapshot=[], generation=0;
+  async function puppyPanel(){
+    let mine=++generation;
+    try{
+      const info=await api('/api/dog-assistant',{headers:{'X-Workbench-Token':TOKEN}});
+      if(mine!==generation||state.activeCaptureKind!=='puppy')return;
+      if(!info.config.enabled){state.activeCaptureKind='task';renderCapture(true);return}
+      if(info.policy.ai_reminders===false)info.inbox=[];
+      snapshot=info.inbox.filter(x=>x.source==='card').map(x=>info.cards.find(c=>c.id===x.id));
+      const paused=Date.parse(info.policy.quiet)>Date.now();
+      const ready=info.inbox.filter(j=>j.category==='result');
+      const questions=info.inbox.filter(j=>j.category==='confirm'||(j.source==='job'&&j.category==='follow'));
+      const rows=snapshot.slice(0,3).map((c,i)=>{
+        const a=ReminderActions.card(c);
+        const options=[a.done,a.later,a.close].map(([op,label])=>
+          `<button data-later="${i}" data-choice="${esc(op)}">${esc(label)}</button>`).join('');
+        return `<article><div class="mini-rem-head"><b class="mini-topic ${c.kind==='brief'?'is-brief':'is-follow'}">${c.kind==='brief'?'汇报机会':'后续跟进'}</b>${c.project?`<small>· ${esc(c.project)}</small>`:''}</div><strong class="mini-rem-title">${esc(a.message)}</strong><small>${esc(c.outline||c.title)}</small>
+          <div><button data-mini="${c.kind}">${a.open}</button>${options}</div></article>`;
+      }).join('');
+      root.innerHTML=`<section class="capture-card puppy-mini">
+        <div><img width="34" data-partner-image="/dog-assistant.png" src="/dog-assistant.png" alt=""><strong>Puppy Assistant</strong>
+        ${info.policy.ai_reminders===false?'<small>AI 提醒已关闭</small>':`<button data-mini="pause">${paused?'恢复提醒':'专注 1 小时'}</button>`}<button data-mini="close" aria-label="关闭">×</button></div>
+        <div><button data-mini="follow">${info.inbox.filter(x=>x.category==='follow').length} 项跟进</button>
+        <button data-mini="brief">${snapshot.filter(x=>x.kind==='brief').length} 项汇报</button>
+        <button data-mini="results">${ready.length} 份新成果</button></div>
+        ${questions.length?`<button class="mini-ask-banner" data-mini="tasks"><b class="mini-topic is-ask">待处理</b><span>有 ${questions.length} 件事，等你拿个主意 →</span></button>`:''}
+        <section>${rows||'<p>当前没有待处理的建议。</p>'}</section>
+        <div><button data-mini="task">＋ 记待办</button><button data-mini="note">随手记</button><button data-mini="friend">和伙伴聊聊</button></div>
+        <div><input id="mini-input" maxlength="1000" placeholder="交给助理继续讨论…" value="${esc(state.drafts.puppy||'')}"><button data-mini="chat">继续 →</button></div></section>`;
+      const area=root.querySelector('#mini-input');
+      area.oninput=()=>state.drafts.puppy=area.value;
+      area.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)root.querySelector('[data-mini=chat]').click()};
+      root.querySelectorAll('[data-mini],[data-later]').forEach(b=>b.onclick=async()=>{
+        const cmd=b.dataset.mini;
+        if(cmd==='close')return post('float-close-capture');
+        if(cmd==='friend')return post('float-companion');
+        if(['task','note'].includes(cmd))return post('float-quick:'+cmd);
+        if(cmd==='chat'){post('float-puppy:text:'+area.value);state.drafts.puppy='';return}
+        if(cmd&&cmd!=='pause')return post('float-puppy:tab:'+cmd);
+        b.disabled=true;
+        try{
+          if(cmd==='pause')await puppyPost({op:'policy',pause:!paused});
+          else{
+            const c=snapshot[+b.dataset.later];
+            await puppyPost({op:'decide',id:c.id,stamp:c.stamp,ids:c.refs.map(r=>r.card),choice:b.dataset.choice});
+          }
+          await puppyPanel();
+        }catch(e){b.textContent=e.message}
+      });
+      syncCaptureHeight();
+    }catch(e){
+      if(state.activeCaptureKind==='puppy'){root.innerHTML='<section class="capture-card">'+esc(e.message)+'</section>';syncCaptureHeight()}
+    }
+  }
+
   function renderCapture(focusInput = false) {
+    if(state.activeCaptureKind==='companion'){
+      generation++;root.innerHTML='<div data-pet-conversation style="width:100%"></div>';
+      void PetCompanion.chat(root.firstElementChild,true,true);return;
+    }
+    if(state.activeCaptureKind==='puppy'){void puppyPanel();return}
     const kind = state.activeCaptureKind;
     const draft = state.drafts[kind] || '';
     const multiline = kind === 'note';
-    const pLabel = PRIORITY_CYCLES.find(([q]) => q === state.taskPriority)?.[1] || '不紧急不重要';
+    const pLabel = PRIORITY_CYCLES.find(([q]) => q === state.taskPriority)?.[1] || '顺手杂事';
     const modelProfile = state.models.find(m => m.id === state.activeModel);
     const chosenProj = state.projects.find(p => p.id === state.reqProjectId);
     const localBlocked = Boolean(chosenProj?.local_only && modelProfile && modelProfile.provider !== 'ollama');
@@ -213,7 +176,7 @@
 
     let metaLeft = '';
     if (kind === 'task') {
-      metaLeft = `<button type="button" class="capture-badge" id="fc-cycle-priority" title="点击可切换四象限优先级（默认：不紧急不重要）">优先级：${esc(pLabel)}</button>
+      metaLeft = `<button type="button" class="capture-badge" id="fc-cycle-priority" title="点击可切换行动分区（默认：顺手杂事）">分区：${esc(pLabel)}</button>
         <select id="fc-task-project" class="capture-select" aria-label="关联项目" ${state.busy ? 'disabled' : ''}>
           <option value="">暂不关联项目</option>
           ${state.projects.map(p => `<option value="${esc(p.id)}" ${p.id === state.taskProjectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
@@ -243,7 +206,7 @@
       </div>
       <div class="capture-meta">
         <div class="capture-meta-left">${metaLeft}</div>
-        <button type="button" class="capture-link-btn" data-open-main="${kind === 'note' ? 'notes' : kind === 'requirement' ? 'projects' : 'home'}" title="在工作笔记主窗口中打开">
+        <button type="button" class="capture-link-btn" data-open-main="${kind === 'note' ? 'notes' : kind === 'requirement' ? 'projects' : 'home'}" title="在 Puppy Assistant 主窗口中打开">
           <svg aria-hidden="true"><use href="#i-ft-open"/></svg><span>主窗口</span>
         </button>
       </div>

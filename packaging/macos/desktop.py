@@ -25,7 +25,7 @@ EXIT_STATE = '''(() => ({
   dirty: !window.dispatchEvent(new Event('beforeunload', {cancelable: true})) ||
     Boolean(typeof state !== 'undefined' && (state.quickDraft || state.homeLogDraft) ||
       typeof V25 !== 'undefined' && (v25SettingsDirty() || V25.busy) ||
-      document.querySelector('.daily-task-edit, dialog[open]'))
+      document.querySelector('dialog[open]'))
 }))()'''
 
 

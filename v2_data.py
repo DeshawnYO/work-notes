@@ -4,18 +4,46 @@ import json
 
 def migrate(con, stamp):
     con.execute('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
-    if con.execute('SELECT 1 FROM schema_migrations WHERE version=2').fetchone():
-        migrate_personal_paths(con,stamp)
-        migrate_v22(con,stamp)
-        migrate_v23(con,stamp)
-        migrate_v231(con,stamp)
-        migrate_v232(con,stamp)
-        migrate_v25(con,stamp)
-        migrate_v3(con,stamp)
-        migrate_mcp(con,stamp)
-        migrate_notes(con,stamp)
-        migrate_task_carryover(con,stamp)
+    if not con.execute('SELECT 1 FROM schema_migrations WHERE version=2').fetchone():
+        migrate_v2(con, stamp)
+    migrate_personal_paths(con,stamp)
+    migrate_v22(con,stamp)
+    migrate_v23(con,stamp)
+    migrate_v231(con,stamp)
+    migrate_v232(con,stamp)
+    migrate_v25(con,stamp)
+    migrate_v3(con,stamp)
+    migrate_mcp(con,stamp)
+    migrate_notes(con,stamp)
+    migrate_task_carryover(con,stamp)
+    migrate_dog_assistant(con, stamp)
+    if not con.execute('SELECT 1 FROM schema_migrations WHERE version=14').fetchone():
+        con.execute("""CREATE TABLE puppy_threads(
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, messages TEXT NOT NULL, updated TEXT NOT NULL)""")
+        con.execute("""CREATE TABLE puppy_cards(
+            id TEXT PRIMARY KEY, kind TEXT NOT NULL, source TEXT NOT NULL, stage TEXT NOT NULL,
+            description TEXT NOT NULL, until_day TEXT DEFAULT '', decision TEXT DEFAULT '',
+            linked TEXT DEFAULT '', created TEXT NOT NULL, UNIQUE(kind,source,stage))""")
+        con.execute("INSERT INTO schema_migrations VALUES(14,?)",(stamp,))
+
+
+def migrate_dog_assistant(con, stamp):
+    if con.execute('SELECT 1 FROM schema_migrations WHERE version=13').fetchone():
         return
+    con.execute("ALTER TABLE projects ADD COLUMN classification TEXT NOT NULL DEFAULT '普通项目'")
+    con.execute("""CREATE TABLE dog_jobs (
+        id TEXT PRIMARY KEY, job_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
+        title TEXT NOT NULL, status TEXT NOT NULL, source_id TEXT, revision TEXT,
+        due_at TEXT NOT NULL, payload TEXT NOT NULL, result TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '', seen INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )""")
+    con.execute("CREATE INDEX dog_jobs_queue ON dog_jobs(status, due_at)")
+    con.execute("CREATE INDEX dog_jobs_source ON dog_jobs(source_id, kind)")
+    con.execute("INSERT INTO schema_migrations VALUES(13,?)", (stamp,))
+
+
+def migrate_v2(con, stamp):
     # SQLite DDL participates in this transaction. Failed upgrades leave no marker.
     con.execute('SAVEPOINT migration_v2')
     try:
@@ -53,16 +81,6 @@ def migrate(con, stamp):
         con.execute('ROLLBACK TO migration_v2')
         con.execute('RELEASE migration_v2')
         raise
-    migrate_personal_paths(con,stamp)
-    migrate_v22(con,stamp)
-    migrate_v23(con,stamp)
-    migrate_v231(con,stamp)
-    migrate_v232(con,stamp)
-    migrate_v25(con,stamp)
-    migrate_v3(con,stamp)
-    migrate_mcp(con,stamp)
-    migrate_notes(con,stamp)
-    migrate_task_carryover(con,stamp)
 
 
 def migrate_task_carryover(con, stamp):

@@ -44,14 +44,14 @@ button.is-busy>.ui-icon{display:none}
  .sidebar .brand,.sidebar-toggle,.sidebar .local-state{display:none}
  .sidebar .nav-list{display:flex;gap:0;flex:5;min-width:0}
  .sidebar .sidebar-bottom{margin:0;flex:1;display:flex;min-width:0;padding:0;border:0}
- .sidebar .nav-item{display:flex;flex:1;flex-direction:column;justify-content:center;align-items:center;padding:5px 1px;min-height:48px;gap:3px;border-radius:6px;min-width:0;font-size:10px;font-weight:500;border-left:0;border-top:2px solid transparent}
+ .sidebar .nav-item{display:flex;flex:1;flex-direction:column;justify-content:center;align-items:center;padding:5px 1px;min-height:48px;gap:3px;border-radius:6px;min-width:0;font-size:12px;font-weight:500;border-left:0;border-top:2px solid transparent}
  .sidebar .nav-item.active{border-top-color:var(--accent);background:transparent}
  .sidebar .nav-icon{width:18px;height:18px}
- .sidebar .nav-text{display:block;white-space:nowrap;font-size:10px}
+ .sidebar .nav-text{display:block;white-space:nowrap;font-size:12px}
  .sidebar-collapsed .sidebar{width:100%;padding:5px 4px}
  .workspace>#app-main{height:calc(100dvh - var(--nav-height));flex:none;padding:14px 16px 5px}
  .page-head h1{font-size:21px}
- .page-head p{font-size:11px;max-width:100%}
+ .page-head p{font-size:12px;max-width:100%}
  #app-main>.page-head{padding-bottom:12px}
  .page-scroll{padding:13px 0 15px;margin:0}
  .home-main>*+*{margin-top:16px}
@@ -59,7 +59,7 @@ button.is-busy>.ui-icon{display:none}
  .goals-column+.goals-column{border-left:0;border-top:1px solid var(--line);padding-left:0;padding-top:14px}
  .day-strip{gap:4px}
  .week-days{gap:1px}
- .day-strip>.week-nav{font-size:10px;padding:6px 3px;gap:2px}
+ .day-strip>.week-nav{font-size:12px;padding:6px 3px;gap:2px}
  .carryover-notice{padding:2px 12px}
  .carryover-confirm{align-items:stretch;flex-direction:column;gap:9px}
  .carryover-confirm button{align-self:flex-end}
@@ -77,8 +77,8 @@ button.is-busy>.ui-icon{display:none}
 }
 @media(max-width:359px){
  .workspace>#app-main{padding-left:12px;padding-right:12px}
- .head-actions button{font-size:11px;padding:6px 9px}
- .sidebar .nav-item,.sidebar .nav-text{font-size:9px}
+ .head-actions button{font-size:12px;padding:6px 9px}
+ .sidebar .nav-item,.sidebar .nav-text{font-size:12px}
  .day-strip>.week-nav .ui-icon{width:12px;height:12px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}button:not(:disabled):active{transform:none}}

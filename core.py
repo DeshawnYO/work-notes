@@ -150,6 +150,8 @@ def init_db():
           readable_files INTEGER NOT NULL DEFAULT 0,model_calls INTEGER NOT NULL DEFAULT 0,
           detail TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_tasks_day ON tasks(planned_date,status);
+        CREATE INDEX IF NOT EXISTS idx_tasks_deadline ON tasks(due_date)
+          WHERE status NOT IN ('已完成','已取消') AND due_date IS NOT NULL;
         CREATE TABLE IF NOT EXISTS task_carryovers(
           task_id TEXT NOT NULL,from_date TEXT NOT NULL,to_date TEXT NOT NULL,created_at TEXT NOT NULL,
           PRIMARY KEY(task_id,to_date),FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE);
@@ -197,13 +199,13 @@ def one(sql: str, args=(), *, connection=None):
         return dict(row) if row else None
 
 
-def setting(key: str, default=""):
-    row = one("SELECT value FROM settings WHERE key=?", (key,))
+def setting(key: str, default="", *, connection=None):
+    row = one("SELECT value FROM settings WHERE key=?", (key,), connection=connection)
     return row["value"] if row else default
 
 
-def put_setting(key: str, value: str):
-    with db() as con:
+def put_setting(key: str, value: str, *, connection=None):
+    with db(connection) as con:
         con.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
@@ -225,7 +227,14 @@ def validate_day(value, required=False):
     return date.fromisoformat(value).isoformat()
 
 
+def project_classification(value):
+    if value not in ("普通项目", "重要项目", "立项项目"):
+        raise ValueError("请选择有效的项目类型")
+    return value
+
+
 def create_project(data: dict):
+    classification = project_classification(data.get("classification", "普通项目"))
     root = Path(str(data.get("root", "")).strip()).expanduser().resolve()
     if not root.is_dir():
         raise ValueError("请选择已经存在的项目文件夹")
@@ -268,8 +277,8 @@ def create_project(data: dict):
             raise
         root = target.resolve()
     with db() as con:
-        con.execute("INSERT INTO projects(id,name,root,background,objective,local_only,created_at) VALUES(?,?,?,?,?,?,?)",
-                    (pid, name, str(root), str(data.get("background") or ""), str(data.get("objective") or ""), int(bool(data.get("local_only"))), now()))
+        con.execute("INSERT INTO projects(id,name,root,background,objective,local_only,created_at,classification) VALUES(?,?,?,?,?,?,?,?)",
+                    (pid, name, str(root), str(data.get("background") or ""), str(data.get("objective") or ""), int(bool(data.get("local_only"))), now(), classification))
         if bundle_root in root.parents:
             con.execute("INSERT INTO portable_project_paths VALUES(?,?)", (pid, root.relative_to(HERE).as_posix()))
     archive = root / ARCHIVE_DIR
@@ -290,6 +299,8 @@ def update_project(pid: str, data: dict):
     if not project:
         raise FileNotFoundError("项目不存在")
     fields = {k: data[k] for k in ("name", "background", "objective") if k in data}
+    if "classification" in data:
+        fields["classification"] = project_classification(data["classification"])
     if "local_only" in data:
         fields["local_only"] = int(bool(data["local_only"]))
     if fields:
@@ -328,27 +339,28 @@ def create_goal(data: dict, *, connection=None):
 
 
 def update_goal(gid: str, data: dict):
-    if not one("SELECT id FROM goals WHERE id=?", (gid,)):
-        raise FileNotFoundError("目标不存在")
     allowed = {k: data[k] for k in ("title", "status", "project_id") if k in data}
-    if not allowed:
-        return one("SELECT * FROM goals WHERE id=?", (gid,))
-    if "title" in allowed:
-        allowed["title"] = str(allowed["title"]).strip()
-        if not allowed["title"]:
-            raise ValueError("请输入目标")
-    if "status" in allowed and allowed["status"] not in ("进行中", "已完成", "已取消"):
-        raise ValueError("无效的目标状态")
-    if "project_id" in allowed:
-        allowed["project_id"] = allowed["project_id"] or None
-        pid = allowed["project_id"]
-        if pid and not one("SELECT id FROM projects WHERE id=?", (pid,)):
-            raise ValueError("项目不存在")
-        if pid and one("SELECT id FROM tasks WHERE goal_id=? AND project_id IS NOT NULL AND project_id!=? LIMIT 1", (gid, pid)):
-            raise ValueError("已有事项属于其他项目，不能直接修改目标所属项目")
     with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        goal = one("SELECT * FROM goals WHERE id=?", (gid,), connection=con)
+        if not goal:
+            raise FileNotFoundError("目标不存在")
+        if not allowed:
+            return goal
+        if "title" in allowed:
+            allowed["title"] = str(allowed["title"]).strip()
+            if not allowed["title"]:
+                raise ValueError("请输入目标")
+        if "status" in allowed and allowed["status"] not in ("进行中", "已完成", "已取消"):
+            raise ValueError("无效的目标状态")
+        if "project_id" in allowed:
+            pid = allowed["project_id"] = allowed["project_id"] or None
+            if pid and not one("SELECT id FROM projects WHERE id=?", (pid,), connection=con):
+                raise ValueError("项目不存在")
+            if pid and one("SELECT id FROM tasks WHERE goal_id=? AND project_id IS NOT NULL AND project_id!=? LIMIT 1", (gid, pid), connection=con):
+                raise ValueError("已有事项属于其他项目，不能直接修改目标所属项目")
         con.execute("UPDATE goals SET " + ",".join(f"{k}=?" for k in allowed) + " WHERE id=?", tuple(allowed.values()) + (gid,))
-    return one("SELECT * FROM goals WHERE id=?", (gid,))
+        return one("SELECT * FROM goals WHERE id=?", (gid,), connection=con)
 
 
 TASK_FIELDS = ("title", "details", "details_html", "project_id", "goal_id", "important", "urgent", "status", "planned_date", "due_date", "followup_date", "is_interrupt")
@@ -397,12 +409,14 @@ def normalize_task(data: dict, current=None, *, connection=None):
 
 
 def create_task(data: dict, *, connection=None):
-    values = normalize_task(data, connection=connection)
-    if "title" not in values:
-        raise ValueError("请输入事项名称")
-    tid = uid()
-    stamp = now()
     with db(connection) as con:
+        if not con.in_transaction:
+            con.execute("BEGIN IMMEDIATE")
+        values = normalize_task(data, connection=con)
+        if "title" not in values:
+            raise ValueError("请输入事项名称")
+        tid = uid()
+        stamp = now()
         con.execute("INSERT INTO tasks(id,title,details,project_id,goal_id,important,urgent,status,planned_date,due_date,followup_date,is_interrupt,created_at,updated_at,completed_at,details_html) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (tid, values["title"], values.get("details") or "", values.get("project_id"), values.get("goal_id"), values.get("important"), values.get("urgent"), values.get("status") or ("已安排" if values.get("planned_date") else "待安排"), values.get("planned_date"), values.get("due_date"), values.get("followup_date"), values.get("is_interrupt", 0), stamp, stamp, stamp if values.get("status") == "已完成" else None, values.get('details_html','')))
         if values.get("planned_date") and values["planned_date"] < today():
@@ -410,35 +424,132 @@ def create_task(data: dict, *, connection=None):
                 ON CONFLICT(task_id) DO UPDATE SET source_date=excluded.source_date,ignored_at=excluded.ignored_at""",
                         (tid, values["planned_date"], stamp))
         record_event("task", tid, "创建", values, connection=con)
-    return one("SELECT * FROM tasks WHERE id=?", (tid,), connection=connection)
+        return one("SELECT * FROM tasks WHERE id=?", (tid,), connection=con)
 
 
-def update_task(tid: str, data: dict):
-    old = one("SELECT * FROM tasks WHERE id=?", (tid,))
-    if not old:
-        raise FileNotFoundError("事项不存在")
-    values = normalize_task(data, old)
-    if not values:
-        return old
-    values["updated_at"] = now()
-    if values.get("status") == "已完成" and old["status"] != "已完成":
-        values["completed_at"] = now()
-    elif values.get("status") and old["status"] == "已完成" and values["status"] != "已完成":
-        values["completed_at"] = None
-    with db() as con:
+def update_task(tid: str, data: dict, *, connection=None):
+    with db(connection) as con:
+        if not con.in_transaction:
+            con.execute("BEGIN IMMEDIATE")
+        old = one("SELECT * FROM tasks WHERE id=?", (tid,), connection=con)
+        if not old:
+            raise FileNotFoundError("事项不存在")
+        values = normalize_task(data, old, connection=con)
+        if not values:
+            return old
+        values["updated_at"] = now()
+        if values.get("status") == "已完成" and old["status"] != "已完成":
+            values["completed_at"] = values["updated_at"]
+        elif values.get("status") and old["status"] == "已完成" and values["status"] != "已完成":
+            values["completed_at"] = None
         if values.get('status') == '已完成' and con.execute('SELECT id FROM subtasks WHERE task_id=? AND completed=0 LIMIT 1',(tid,)).fetchone():
             raise ValueError('还有未完成的子事项，请先完成子事项再确认父事项')
         con.execute("UPDATE tasks SET " + ",".join(f"{k}=?" for k in values) + " WHERE id=?", tuple(values.values()) + (tid,))
+        if "due_date" in values and values["due_date"]!=old["due_date"]:
+            con.execute("DELETE FROM settings WHERE key=?", ("deadline_closed:"+tid,))
+        if "followup_date" in values and values["followup_date"]!=old["followup_date"]:
+            con.execute("DELETE FROM settings WHERE key=?", ("followup_closed:"+tid,))
         if values.get("planned_date") and values["planned_date"] < today() and values["planned_date"] != old.get("planned_date"):
             con.execute("""INSERT INTO task_carryover_ignored VALUES(?,?,?)
                 ON CONFLICT(task_id) DO UPDATE SET source_date=excluded.source_date,ignored_at=excluded.ignored_at""",
                         (tid, values["planned_date"], values["updated_at"]))
-    record_event("task", tid, "更新", {"before": {k: old.get(k) for k in values}, "after": values})
-    return one("SELECT * FROM tasks WHERE id=?", (tid,))
+        record_event("task", tid, "更新", {"before": {k: old.get(k) for k in values}, "after": values}, connection=con)
+        return one("SELECT * FROM tasks WHERE id=?", (tid,), connection=con)
 
 
 TASK_REMINDER_DEFAULTS = {'weekdays': [0, 1, 2, 3, 4], 'start': '09:00', 'end': '18:00', 'enabled': False}
 TASK_SOURCE_DATE = "COALESCE(NULLIF(t.planned_date,''),NULLIF(t.due_date,''),substr(t.created_at,1,10))"
+DEADLINE_ACK_KEY = 'task_deadline_ack'
+FOLLOWUP_ACK_KEY = 'task_followup_ack'
+
+
+def _date_ack_ids(key, target, *, connection):
+    try:
+        saved = json.loads(setting(key, '{}', connection=connection))
+        if isinstance(saved, dict) and saved.get('date') == target and isinstance(saved.get('ids'), list):
+            return {tid for tid in saved['ids'] if isinstance(tid, str)}
+    except ValueError:
+        pass
+    return set()
+
+
+def deadline_ack_ids(target, *, connection):
+    return _date_ack_ids(DEADLINE_ACK_KEY, target, connection=connection)
+
+
+def followup_ack_ids(target, *, connection):
+    return _date_ack_ids(FOLLOWUP_ACK_KEY, target, connection=connection)
+
+
+def deadline_tasks(target, *, connection):
+    acknowledged = deadline_ack_ids(target, connection=connection)
+    tasks = rows("""SELECT id,title FROM tasks WHERE due_date=? AND status NOT IN ('已完成','已取消')
+        ORDER BY created_at,id""", (target,), connection=connection)
+    return [task for task in tasks if task['id'] not in acknowledged]
+
+
+def followup_tasks(target, *, connection):
+    acknowledged = followup_ack_ids(target, connection=connection)
+    tasks = rows("""SELECT id,title,followup_date FROM tasks
+        WHERE followup_date IS NOT NULL AND followup_date != '' AND followup_date <= ?
+          AND NOT EXISTS (SELECT 1 FROM settings WHERE key='followup_closed:'||tasks.id AND value=tasks.followup_date)
+          AND status NOT IN ('已完成','已取消')
+        ORDER BY followup_date, created_at, id""", (target,), connection=connection)
+    return [task for task in tasks if task['id'] not in acknowledged]
+
+
+def close_date_reminder(data):
+    """Dismiss one visible row, including both dates when the UI combines them."""
+    target=validate_day(data.get("date"))
+    tid=data.get("id")
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if target!=today() or not isinstance(tid,str):
+            raise ValueError("日期已变化，请重新查看提醒")
+        due=next((t for t in deadline_tasks(target,connection=con) if t["id"]==tid),None)
+        follow=next((t for t in followup_tasks(target,connection=con) if t["id"]==tid),None)
+        if (not (due or follow) or (due or follow)["title"]!=data.get("title")
+                or bool(due)!=data.get("due") or (follow or {}).get("followup_date")!=data.get("followup_date")):
+            raise ValueError("事项已变化，请重新查看提醒")
+        if due:
+            put_setting("deadline_closed:"+tid,target,connection=con)
+            ids=deadline_ack_ids(target,connection=con) | {tid}
+            put_setting(DEADLINE_ACK_KEY,json.dumps({"date":target,"ids":sorted(ids)}),connection=con)
+        if follow:
+            put_setting("followup_closed:"+tid,follow["followup_date"],connection=con)
+    return {"date":target}
+
+
+def acknowledge_deadlines(data):
+    target = validate_day(data.get('date'))
+    task_ids = data.get('task_ids')
+    if not isinstance(task_ids, list) or not task_ids or any(not isinstance(tid, str) for tid in task_ids):
+        raise ValueError('请选择要关闭提醒的待办')
+    with db() as con:
+        con.execute('BEGIN IMMEDIATE')
+        if target != today():
+            raise ValueError('日期已变化，请重新查看提醒')
+        acknowledged = deadline_ack_ids(target, connection=con)
+        pending = {task['id'] for task in deadline_tasks(target, connection=con)}
+        acknowledged.update(pending.intersection(task_ids))
+        put_setting(DEADLINE_ACK_KEY, json.dumps({'date': target, 'ids': sorted(acknowledged)}), connection=con)
+    return {'date': target}
+
+
+def acknowledge_followups(data):
+    target = validate_day(data.get('date'))
+    task_ids = data.get('task_ids')
+    if not isinstance(task_ids, list) or not task_ids or any(not isinstance(tid, str) for tid in task_ids):
+        raise ValueError('请选择要关闭提醒的待办')
+    with db() as con:
+        con.execute('BEGIN IMMEDIATE')
+        if target != today():
+            raise ValueError('日期已变化，请重新查看提醒')
+        acknowledged = followup_ack_ids(target, connection=con)
+        pending = {task['id'] for task in followup_tasks(target, connection=con)}
+        acknowledged.update(pending.intersection(task_ids))
+        put_setting(FOLLOWUP_ACK_KEY, json.dumps({'date': target, 'ids': sorted(acknowledged)}), connection=con)
+    return {'date': target}
 
 
 def carryover_state(target=None, *, connection=None):
@@ -518,10 +629,18 @@ def task_reminder_state(current=None):
         end = datetime.fromisoformat(target + 'T' + schedule['end'])
         if max(start, end - timedelta(minutes=30)) <= current < end:
             task_count = one(f"""SELECT count(*) AS n FROM tasks t
-                WHERE {TASK_SOURCE_DATE}=? AND t.status NOT IN ('已完成','已取消')""", (target,))['n']
+                WHERE {TASK_SOURCE_DATE}=? AND t.status NOT IN ('已完成','已取消')
+                  AND t.important=1""", (target,))['n']
             if task_count:
                 closing = {'date': target, 'remaining': task_count, 'end': schedule['end']}
-    return {'carryover': carryover_state(target), 'closing': closing}
+    with db() as con:
+        con.execute('BEGIN')
+        deadlines = deadline_tasks(target, connection=con)
+        followups = followup_tasks(target, connection=con)
+        carryover = carryover_state(target, connection=con)
+    return {'carryover': carryover, 'closing': closing,
+            'deadlines': {'date': target, 'tasks': deadlines},
+            'followups': {'date': target, 'tasks': followups}}
 
 
 def acknowledge_task_reminder(data):
@@ -532,12 +651,25 @@ def acknowledge_task_reminder(data):
     return {'date': target}
 
 
-def delete_task(tid: str):
+class TaskDeleteConflict(ValueError):
+    def __init__(self, subtask_ids):
+        super().__init__('子事项已变化，请重新确认删除范围')
+        self.subtask_ids = subtask_ids
+
+
+def delete_task(tid: str, *, expected_subtask_ids=None):
+    if expected_subtask_ids is None:
+        expected_subtask_ids = []
+    if not isinstance(expected_subtask_ids, list) or any(not isinstance(sid, str) for sid in expected_subtask_ids):
+        raise ValueError('子事项确认范围无效')
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
         old = one("SELECT * FROM tasks WHERE id=?", (tid,), connection=con)
         if not old:
             raise FileNotFoundError("事项不存在")
+        subtask_ids = [row['id'] for row in con.execute('SELECT id FROM subtasks WHERE task_id=? ORDER BY id', (tid,))]
+        if set(subtask_ids) != set(expected_subtask_ids):
+            raise TaskDeleteConflict(subtask_ids)
         con.execute("DELETE FROM tasks WHERE id=?", (tid,))
         record_event("task", tid, "删除", old, connection=con)
     return {"deleted": True, "id": tid}
@@ -1415,7 +1547,7 @@ def _bounded_model_json(response, deadline, limit):
     return json.loads(b''.join(chunks))
 
 
-def call_model(profile: dict, prompt: str, system_prompt: str = "", timeout: float = 80) -> str:
+def call_model(profile: dict, prompt: str, system_prompt: str = "", timeout: float = 80, *, images=()) -> str:
     deadline = time.monotonic() + max(.05,float(timeout))
     provider = profile["provider"]
     messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + [{"role": "user", "content": prompt}]
@@ -1436,6 +1568,13 @@ def call_model(profile: dict, prompt: str, system_prompt: str = "", timeout: flo
         endpoint = profile["base_url"] + "/chat/completions"
         request_body = {"model": profile["model"], "messages": messages, "stream": False}
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + unprotect_key(profile["key_blob"])}
+    if images:
+        if provider == "ollama":
+            messages[-1]["images"] = [url.split(",", 1)[1] for url in images]
+        else:
+            messages[-1]["content"] = [{"type": "text", "text": prompt}] + [
+                {"type": "image_url", "image_url": {"url": url}} for url in images
+            ]
     req = urllib.request.Request(endpoint, data=json.dumps(request_body, ensure_ascii=False).encode("utf-8"), headers=headers, method="POST")
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, request, fp, code, msg, headers, newurl):

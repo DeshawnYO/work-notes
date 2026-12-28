@@ -1,0 +1,21 @@
+{
+  "application": "Puppy Assistant",
+  "version": "5.11.0",
+  "revision": "20261224-v5.11.0-1",
+  "schema_version": 14,
+  "source_commit": null,
+  "source_base_commit": "588766b78e0f0046a92ccb5e0225ece46d73723a",
+  "source_working_tree_changes": true,
+  "published_remote": false,
+  "channel": "5.11.0 本地验证版",
+  "created_at": "2026-12-24T13:14:10",
+  "package": "Puppy-Assistant-安装包-5.11.0-Windows-x64.exe",
+  "size_bytes": 33895464,
+  "sha256": "2107462eaf07a5d3abc554b1356da00fca77390e1f74a2ae422072c3dbea8fb3",
+  "platform": "Windows 10 1607+ / Windows 11 x64",
+  "private_data_included": false,
+  "application_code_signed": false,
+  "offline_webview_installer_bundled": false,
+  "clean_pc_without_webview_tested": false,
+  "harmonyos_installer_ready": false
+}

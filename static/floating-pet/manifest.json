@@ -1,0 +1,82 @@
+{
+  "version": 4,
+  "breed": "Blenheim Cavalier King Charles Spaniel",
+  "frameWidth": 256,
+  "frameHeight": 200,
+  "groundY": 186,
+  "strips": {
+    "sit": {
+      "file": "sit.png",
+      "frames": 10,
+      "named": {
+        "attentive": 0,
+        "attentiveWag": 1,
+        "blink": 2,
+        "tiltRight": 3,
+        "wink": 4,
+        "perkEars": 5,
+        "smile": 6,
+        "smileWag": 7,
+        "tiltLeft": 8,
+        "doze": 9
+      }
+    },
+    "walk": {
+      "file": "walk.png",
+      "frames": 6,
+      "defaultFps": 9.5
+    },
+    "run": {
+      "file": "run.png",
+      "frames": 8,
+      "defaultFps": 14.5
+    },
+    "play": {
+      "file": "play.png",
+      "frames": 6,
+      "defaultFps": 9.0
+    },
+    "think": {
+      "file": "think.png",
+      "frames": 14,
+      "named": {
+        "gazeUp": 0,
+        "gazeUpRight": 1,
+        "gazeUpLeft": 2,
+        "lickNose": 3,
+        "lickNoseWag": 4,
+        "perkEarsUp": 5,
+        "smileUp": 6,
+        "smileUpWag": 7,
+        "dreamySquintUp": 8,
+        "gazeUpSparkle": 9,
+        "gazeUpRightWag": 10,
+        "gazeUpLeftWag": 11,
+        "gazeUpWag": 12,
+        "perkEarsUpWag": 13
+      }
+    },
+    "lie": {
+      "file": "lie.png",
+      "frames": 10,
+      "named": {
+        "flatGaze": 0,
+        "flatBlink": 1,
+        "flatTilt": 2,
+        "pawsGaze": 3,
+        "pawsBlink": 4,
+        "pawsWink": 5,
+        "sphinxEarPerk": 6,
+        "sphinxWag": 7,
+        "sphinxBlink": 8,
+        "sphinxAlertUp": 9
+      }
+    }
+  },
+  "props": {
+    "ring": {
+      "file": "ring.png",
+      "size": 96
+    }
+  }
+}

@@ -1,21 +1,23 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly:System.Reflection.AssemblyTitle("工作笔记")]
-[assembly:System.Reflection.AssemblyProduct("工作笔记")]
+[assembly:System.Reflection.AssemblyTitle("Puppy Assistant")]
+[assembly:System.Reflection.AssemblyProduct("Puppy Assistant")]
 [assembly:System.Reflection.AssemblyInformationalVersion("__PRODUCT_VERSION__")]
 [assembly:System.Reflection.AssemblyVersion("2.0.0.0")]
 [assembly:System.Reflection.AssemblyFileVersion("2.0.0.0")]
@@ -31,6 +33,8 @@ internal static class Program {
     internal static string Quote(string value) { int tails=value.Length-value.TrimEnd('\\').Length;return "\"" + value.Substring(0,value.Length-tails).Replace("\"","\\\"")+new string('\\',tails*2)+"\""; }
     internal static string Flag(string key,string fallback="") { return Flags.ContainsKey(key)?Flags[key]:fallback; }
     internal static void Trace(string value) {if(Flag("qa")=="")return;Directory.CreateDirectory(ConfigRoot);File.AppendAllText(Path.Combine(ConfigRoot,"qa-lifecycle.log"),DateTime.Now.ToString("O")+" pid="+Process.GetCurrentProcess().Id+" "+value+Environment.NewLine);}
+    internal static void ResetFloatingLog() {try{if(string.IsNullOrEmpty(ConfigRoot))return;Directory.CreateDirectory(ConfigRoot);File.WriteAllText(Path.Combine(ConfigRoot,"floating-pet.log"),DateTime.Now.ToString("O")+" pid="+Process.GetCurrentProcess().Id+" session-start version="+Application.ProductVersion+Environment.NewLine,Encoding.UTF8);}catch{}}
+    internal static void LogFloating(string value) {try{if(string.IsNullOrEmpty(ConfigRoot))return;Directory.CreateDirectory(ConfigRoot);File.AppendAllText(Path.Combine(ConfigRoot,"floating-pet.log"),DateTime.Now.ToString("O")+" pid="+Process.GetCurrentProcess().Id+" "+value+Environment.NewLine,Encoding.UTF8);}catch{}}
     internal static Icon AppIcon { get { return new Icon(Path.Combine(Root,"work-notes.ico")); } }
     internal static void SaveLocation(string path) {
         Directory.CreateDirectory(ConfigRoot);
@@ -62,6 +66,7 @@ internal static class Program {
     }
     [STAThread] static void Main(string[] args) {
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+        string markdownPath=MarkdownArgument(args);
         foreach(string arg in args) { if(!arg.StartsWith("--"))continue;int at=arg.IndexOf('=');Flags[arg.Substring(2,at<0?arg.Length-2:at-2)]=at<0?"1":arg.Substring(at+1); }
         ConfigRoot=Flag("config-dir",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WorkNotes"));
         if(Flag("wait")!="")Thread.Sleep(2000);
@@ -73,6 +78,7 @@ internal static class Program {
             Trace("mutex="+mutexId+" created="+created);
             if(!created) {
                 if(Flag("startup")==""){
+                    QueueMarkdown(markdownPath);
                     try{using(EventWaitHandle signal=EventWaitHandle.OpenExisting(mutexId+"-Wake")){signal.Set();}}
                     catch(WaitHandleCannotBeOpenedException){Native.PostMessage(Native.HWND_BROADCAST,Native.ShowMessage,IntPtr.Zero,IntPtr.Zero);}
                 }
@@ -87,31 +93,52 @@ internal static class Program {
                 string data=Flag("data-dir");
                 if(data=="") {
                     try { data=LoadLocation(); }
-                    catch(Exception) { MessageBox.Show("保存的数据位置无法读取，请重新选择已有数据目录。","工作笔记"); }
+                    catch(Exception) { MessageBox.Show("保存的数据位置无法读取，请重新选择已有数据目录。","Puppy Assistant"); }
                 }
                 if(!string.IsNullOrEmpty(data)) {
                     try { Storage("inspect",data).GetAwaiter().GetResult(); }
-                    catch(Exception ex) { if(Flag("qa")!=""||Flag("startup")!="")throw;MessageBox.Show(ex.Message+"\n请重新选择已有数据，原记录不会被清空。","工作笔记");data=null; }
+                    catch(Exception ex) { if(Flag("qa")!=""||Flag("startup")!="")throw;MessageBox.Show(ex.Message+"\n请重新选择已有数据，原记录不会被清空。","Puppy Assistant");data=null; }
                 }
                 if(string.IsNullOrEmpty(data)||Flag("setup")!="") {
                     if(Flag("startup")!="")return;
                     using(SetupForm setup=new SetupForm()) { if(setup.ShowDialog()!=DialogResult.OK)return;data=setup.DataPath; }
                 }
                 SaveLocation(data);
+                QueueMarkdown(markdownPath);
                 Application.Run(new NotebookForm(data));
             } catch(Exception ex) {
                 Directory.CreateDirectory(ConfigRoot);File.AppendAllText(Path.Combine(ConfigRoot,"startup-error.log"),DateTime.Now+" "+ex+Environment.NewLine);
                 if(Flag("qa")!=""||Flag("startup")!=""){Environment.ExitCode=1;return;}
-                MessageBox.Show("工作笔记未能打开："+ex.Message+"\n可查看："+Path.Combine(ConfigRoot,"startup-error.log"),"工作笔记",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                MessageBox.Show("Puppy Assistant 未能打开："+ex.Message+"\n可查看："+Path.Combine(ConfigRoot,"startup-error.log"),"Puppy Assistant",MessageBoxButtons.OK,MessageBoxIcon.Error);
             }
         }
         if(!string.IsNullOrEmpty(PendingUpdateInstaller)&&File.Exists(PendingUpdateInstaller)) {
             try {
                 Process.Start(new ProcessStartInfo(PendingUpdateInstaller,"/SILENT /CLOSEAPPLICATIONS /NORESTART"){UseShellExecute=true});
             } catch(Exception ex) {
-                MessageBox.Show("无法启动更新安装包："+ex.Message+"\n请手动运行："+PendingUpdateInstaller,"工作笔记",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                MessageBox.Show("无法启动更新安装包："+ex.Message+"\n请手动运行："+PendingUpdateInstaller,"Puppy Assistant",MessageBoxButtons.OK,MessageBoxIcon.Error);
             }
         }
+    }
+    static string MarkdownArgument(string[] args){
+        int index=Array.IndexOf(args,"--open-markdown");
+        string path=index>=0&&index+1<args.Length?args[index+1]:args.FirstOrDefault(arg=>!arg.StartsWith("--"));
+        if(string.IsNullOrEmpty(path))return null;
+        try{return string.Equals(Path.GetExtension(path),".md",StringComparison.OrdinalIgnoreCase)?Path.GetFullPath(path):null;}
+        catch(ArgumentException){return null;}
+        catch(NotSupportedException){return null;}
+        catch(IOException){return null;}
+    }
+    internal static string OpenQueue { get { return Path.Combine(ConfigRoot,"open-markdown"); } }
+    static void QueueMarkdown(string path){
+        if(path==null)return;
+        try{
+            Directory.CreateDirectory(OpenQueue);
+            string temporary=Path.Combine(OpenQueue,Guid.NewGuid().ToString("N")+".tmp");
+            File.WriteAllText(temporary,path,Encoding.UTF8);
+            File.Move(temporary,Path.ChangeExtension(temporary,".request"));
+        }catch(IOException){MessageBox.Show("暂时无法将 Markdown 文件交给 Puppy Assistant。","Puppy Assistant");}
+        catch(UnauthorizedAccessException){MessageBox.Show("无法访问 Puppy Assistant 的本机配置目录。","Puppy Assistant");}
     }
 }
 
@@ -123,15 +150,15 @@ internal class SetupForm:Form {
     Button sourceBrowse;
     internal string DataPath;bool saving=false;
     internal SetupForm() {
-        Text="欢迎使用工作笔记";Icon=Program.AppIcon;ClientSize=new Size(610,465);FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+        Text="欢迎使用 Puppy Assistant";Icon=Program.AppIcon;ClientSize=new Size(610,465);FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Microsoft YaHei UI",10);BackColor=Color.FromArgb(245,247,250);
-        Label title=new Label{Text="把工作留在自己的笔记里",Font=new Font(Font.FontFamily,20),Location=new Point(30,24),AutoSize=true};Controls.Add(title);
+        Label title=new Label{Text="把日常工作交给你的本机搭子",Font=new Font(Font.FontFamily,20),Location=new Point(30,24),AutoSize=true};Controls.Add(title);
         Controls.Add(new Label{Text="先选择数据位置。升级和卸载程序后，历史记录仍会保留。",Location=new Point(32,75),Size=new Size(550,25)});
-        create=new RadioButton{Text="创建新工作笔记",Location=new Point(32,123),AutoSize=true,Checked=true};
+        create=new RadioButton{Text="创建新工作空间",Location=new Point(32,123),AutoSize=true,Checked=true};
         reuse=new RadioButton{Text="打开已有数据",Location=new Point(224,123),AutoSize=true};
         migrate=new RadioButton{Text="迁移旧工作台数据",Location=new Point(394,123),AutoSize=true};Controls.AddRange(new Control[]{create,reuse,migrate});
         Controls.Add(new Label{Text="数据存储文件夹",Location=new Point(32,179),AutoSize=true});
-        target=new TextBox{Location=new Point(32,207),Size=new Size(443,29),Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"工作笔记数据")};
+        target=new TextBox{Location=new Point(32,207),Size=new Size(443,29),Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Puppy Assistant 数据")};
         Button browse=new Button{Text="选择…",Location=new Point(486,205),Size=new Size(89,31)};browse.Click+=(s,e)=>Browse(target);Controls.AddRange(new Control[]{target,browse});
         sourceLabel=new Label{Text="旧工作台的 data 文件夹（包含 workbench.sqlite3）",Location=new Point(32,250),AutoSize=true,Visible=false};
         source=new TextBox{Location=new Point(32,278),Size=new Size(443,29),Visible=false};
@@ -154,29 +181,44 @@ internal class SetupForm:Form {
         FormClosing+=(s,e)=>{if(saving)e.Cancel=true;};
     }
     void Mode(){sourceLabel.Visible=source.Visible=sourceBrowse.Visible=migrate.Checked;status.Text=migrate.Checked?"迁移记录、设置和历史备份，保留原项目关联；不会删除旧数据。":reuse.Checked?"打开已有历史数据，不会清空或覆盖。":"只存放记录、目标、报告、设置和备份。项目继续关联原文件夹。";}
-    void Browse(TextBox input){using(FolderBrowserDialog picker=new FolderBrowserDialog()){picker.Description="选择工作笔记数据文件夹";if(Directory.Exists(input.Text))picker.SelectedPath=input.Text;if(picker.ShowDialog(this)==DialogResult.OK)input.Text=picker.SelectedPath;}}
+    void Browse(TextBox input){using(FolderBrowserDialog picker=new FolderBrowserDialog()){picker.Description="选择 Puppy Assistant 数据文件夹";if(Directory.Exists(input.Text))picker.SelectedPath=input.Text;if(picker.ShowDialog(this)==DialogResult.OK)input.Text=picker.SelectedPath;}}
 }
 
 internal class NotebookForm:Form {
     WebView2 web=new WebView2();NotifyIcon tray;ToolStripMenuItem trayFloatItem;Process backend;string data,url,token;bool exiting=false;System.Windows.Forms.Timer qaTimer;
     CoreWebView2Environment webEnv;FloatingWidgetHost floatingHost;
     RegisteredWaitHandle wakeWait;
+    bool markdownReady;
+    protected override CreateParams CreateParams {
+        get {
+            var cp=base.CreateParams;
+            // Keep the custom title bar, but let the shell minimize and restore this top-level window.
+            cp.Style|=0x00040000|0x00080000|0x00020000|0x00010000; // WS_THICKFRAME, WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX
+            return cp;
+        }
+    }
+    internal string PortraitFolder { get { return Path.Combine(data,"portraits"); } }
     internal NotebookForm(string dataPath) {
-        data=dataPath;Text="工作笔记 V"+Application.ProductVersion;Icon=Program.AppIcon;Size=new Size(1420,950);MinimumSize=new Size(820,620);StartPosition=FormStartPosition.CenterScreen;
+        data=dataPath;Text="Puppy Assistant V"+Application.ProductVersion;Icon=Program.AppIcon;
+        Rectangle work=Screen.FromPoint(Cursor.Position).WorkingArea;
+        StartPosition=FormStartPosition.Manual;
+        MinimumSize=new Size(Math.Min(820,work.Width),Math.Min(600,work.Height));
+        Bounds=FitToWorkArea(work,new Size(1420,950));
         FormBorderStyle=FormBorderStyle.None;BackColor=Color.FromArgb(246,248,247);
         if(Program.Flag("startup")!=""){Opacity=0;ShowInTaskbar=false;}
         if(Program.Flag("qa")!=""){StartPosition=FormStartPosition.Manual;Location=new Point(-20000,-20000);}
-        wakeWait=ThreadPool.RegisterWaitForSingleObject(Program.WakeSignal,(s,t)=>{Program.Trace("wake received");if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)ShowNotebook);},null,-1,false);
+        wakeWait=ThreadPool.RegisterWaitForSingleObject(Program.WakeSignal,(s,t)=>{Program.Trace("wake received");if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)WakeNotebook);},null,-1,false);
         web.Dock=DockStyle.Fill;Controls.Add(web);
         ContextMenuStrip trayMenu=new ContextMenuStrip();
-        trayMenu.Items.Add("打开工作笔记",null,(s,e)=>ShowNotebook());
+        trayMenu.Items.Add("打开 Puppy Assistant",null,(s,e)=>ShowNotebook());
         trayFloatItem=new ToolStripMenuItem("显示桌面悬浮窗"){Checked=true};
         trayFloatItem.Click+=(s,e)=>{if(floatingHost!=null)floatingHost.SetEnabledFromMenu(!trayFloatItem.Checked);};
         trayMenu.Items.Add(trayFloatItem);
+        trayMenu.Items.Add("召回桌面伙伴到当前屏幕",null,(s,e)=>{if(floatingHost!=null)floatingHost.RecallToActiveScreen(true);});
         trayMenu.Items.Add("打开数据文件夹",null,(s,e)=>Process.Start(new ProcessStartInfo(data){UseShellExecute=true}));
         trayMenu.Items.Add("切换数据位置…",null,async(s,e)=>await SwitchData());
-        trayMenu.Items.Add("退出工作笔记",null,async(s,e)=>await ExitNotebook());
-        tray=new NotifyIcon{Icon=Icon,Text="工作笔记",ContextMenuStrip=trayMenu,Visible=Program.Flag("qa")==""};tray.DoubleClick+=(s,e)=>ShowNotebook();
+        trayMenu.Items.Add("退出 Puppy Assistant",null,async(s,e)=>await ExitNotebook());
+        tray=new NotifyIcon{Icon=Icon,Text="Puppy Assistant",ContextMenuStrip=trayMenu,Visible=Program.Flag("qa")==""};tray.DoubleClick+=(s,e)=>ShowNotebook();
         Shown+=async(s,e)=>{
             bool startup=Program.Flag("startup")!="";
             if(startup){Hide();Opacity=1;ShowInTaskbar=true;}
@@ -185,46 +227,143 @@ internal class NotebookForm:Form {
             catch(Exception ex){
                 Directory.CreateDirectory(Program.ConfigRoot);
                 File.AppendAllText(Path.Combine(Program.ConfigRoot,"startup-error.log"),ex+Environment.NewLine);
-                if(Program.Flag("qa")==""&&!startup)MessageBox.Show(this,ex.Message,"打开工作笔记失败",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                if(Program.Flag("qa")==""&&!startup)MessageBox.Show(this,ex.Message,"打开 Puppy Assistant 失败",MessageBoxButtons.OK,MessageBoxIcon.Error);
                 Environment.ExitCode=1;failed=true;
             }
             if(failed)await ExitNotebook(true);
         };
-        FormClosing+=(s,e)=>{Program.Trace("closing reason="+e.CloseReason+" exiting="+exiting);if(!exiting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();if(Program.Flag("qa")==""){tray.ShowBalloonTip(2200,"工作笔记在后台运行","双击托盘图标可重新打开，右键可完整退出。",ToolTipIcon.Info);}}};
+        FormClosing+=(s,e)=>{Program.Trace("closing reason="+e.CloseReason+" exiting="+exiting);if(!exiting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();if(Program.Flag("qa")==""){tray.ShowBalloonTip(2200,"Puppy Assistant 在后台运行","双击托盘图标可重新打开，右键可完整退出。",ToolTipIcon.Info);}}};
         FormClosed+=(s,e)=>{if(exiting)return;wakeWait.Unregister(null);if(floatingHost!=null){floatingHost.Dispose();floatingHost=null;}tray.Visible=false;tray.Dispose();web.Dispose();if(backend!=null){try{if(!backend.HasExited)backend.Kill();}catch(InvalidOperationException){}finally{backend.Dispose();backend=null;}}};
     }
-    protected override void WndProc(ref Message message){if(message.Msg==Native.ShowMessage)ShowNotebook();base.WndProc(ref message);}
+    static Rectangle FitToWorkArea(Rectangle work, Size size){
+        int w=Math.Min(size.Width,Math.Max(820,work.Width-48)),h=Math.Min(size.Height,Math.Max(600,work.Height-48));
+        w=Math.Min(w,work.Width);h=Math.Min(h,work.Height);
+        return new Rectangle(work.Left+(work.Width-w)/2,work.Top+(work.Height-h)/2,w,h);
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MinMaxInfo {public Point reserved,maxSize,maxPosition,minTrack,maxTrack;}
+    internal static Rectangle LocalWorkArea(Rectangle monitor, Rectangle work){
+        return new Rectangle(work.Left-monitor.Left,work.Top-monitor.Top,work.Width,work.Height);
+    }
+    void RecoverWindow(){
+        if(IsDisposed || !Visible || WindowState==FormWindowState.Minimized)return;
+        var title=new Rectangle(Left,Top,Width,Math.Min(44,Height));
+        if(Screen.AllScreens.Any(sc=>{Rectangle r=Rectangle.Intersect(sc.WorkingArea,title);return r.Width>=160 && r.Height>=24;}))return;
+        bool maximized=WindowState==FormWindowState.Maximized;
+        if(maximized)WindowState=FormWindowState.Normal;
+        Bounds=FitToWorkArea(Screen.FromPoint(Cursor.Position).WorkingArea,Size);
+        if(maximized)WindowState=FormWindowState.Maximized;
+    }
+    internal static int ResizeHit(Point p,Size size,int depth){
+        if(p.X<0||p.Y<0||p.X>=size.Width||p.Y>=size.Height)return 0;
+        int right=size.Width-1-p.X, bottom=size.Height-1-p.Y, corner=depth*3;
+        if(Math.Min(Math.Min(p.X,right),Math.Min(p.Y,bottom))>=depth)return 0;
+        if(p.Y<corner && p.X<corner)return 13;
+        if(p.Y<corner && right<corner)return 14;
+        if(bottom<corner && p.X<corner)return 16;
+        if(bottom<corner && right<corner)return 17;
+        return p.X<depth?10:right<depth?11:p.Y<depth?12:15;
+    }
+    protected override void WndProc(ref Message message){
+        // Keep the custom title bar without sacrificing native modal sizing, cursors or snap.
+        if(message.Msg==0x84 && WindowState==FormWindowState.Normal){
+            long xy=message.LParam.ToInt64();
+            Point client=new Point(unchecked((short)xy)-Left,unchecked((short)(xy>>16))-Top);
+            int hit=ResizeHit(client,Size,Math.Max(6,(Width-ClientSize.Width)/2));
+            if(hit!=0){message.Result=new IntPtr(hit);return;}
+        }
+        bool restoring=message.Msg==0x0112 && (message.WParam.ToInt64()&0xfff0)==0xf120 && Native.IsIconic(message.HWnd);
+        if(message.Msg==Native.ShowMessage)WakeNotebook();
+        else if(message.Msg==0x0016 /* WM_ENDSESSION */ && message.WParam!=IntPtr.Zero){exiting=true;}
+        base.WndProc(ref message);
+        if(restoring){
+            RestoreNotebook();
+        }else if(message.Msg==0x0006 && (message.WParam.ToInt64()&0xffff)!=0 && Native.IsIconic(message.HWnd)){
+            // Some shell activations of a borderless window arrive without SC_RESTORE.
+            BeginInvoke((Action)(()=>{if(!IsDisposed&&Visible&&IsHandleCreated&&Native.IsIconic(Handle))RestoreNotebook();}));
+        }else if(message.Msg==0x0024 && message.LParam!=IntPtr.Zero){ // WM_GETMINMAXINFO
+            // USER32 adds the monitor origin. Only supply the taskbar inset and usable size.
+            Screen screen=Screen.FromHandle(message.HWnd);
+            Rectangle area=LocalWorkArea(screen.Bounds,screen.WorkingArea);
+            var limits=(MinMaxInfo)Marshal.PtrToStructure(message.LParam,typeof(MinMaxInfo));
+            limits.maxSize=new Point(area.Width,area.Height);
+            limits.maxPosition=area.Location;
+            limits.minTrack=new Point(Math.Min(820,area.Width),Math.Min(600,area.Height));
+            Marshal.StructureToPtr(limits,message.LParam,false);
+            message.Result=IntPtr.Zero;
+        }else if(message.Msg==0x007e && IsHandleCreated && !IsDisposed){ // WM_DISPLAYCHANGE
+            BeginInvoke((Action)RecoverWindow);
+        }
+    }
     void PublishWindowState(){if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsJson("{\"type\":\"window-state\",\"maximized\":"+(WindowState==FormWindowState.Maximized?"true":"false")+"}");}
-    void ToggleMaximize(){MaximizedBounds=Screen.FromControl(this).WorkingArea;WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;PublishWindowState();}
+    void ToggleMaximize(){
+        WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;
+        RecoverWindow();
+        PublishWindowState();
+    }
+    async void CheckPartnerSwitch(){
+        bool allowed=false;
+        try{allowed=floatingHost==null||!await floatingHost.HasUnsentChat();}
+        catch(Exception){Program.LogFloating("cannot check pending reply");}
+        finally{NotifyMainWeb(new {type="partner-check",allowed=allowed});}
+    }
     internal void NotifyMainWeb(object payload){if(!IsDisposed&&web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsJson(Program.Json.Serialize(payload));}
+    void WakeNotebook(){ShowNotebook();DeliverMarkdownRequests();}
+    void DeliverMarkdownRequests(){
+        if(!markdownReady||!Directory.Exists(Program.OpenQueue))return;
+        try{
+            foreach(string file in Directory.GetFiles(Program.OpenQueue,"*.request").OrderBy(File.GetCreationTimeUtc)){
+                var entry=new FileInfo(file);
+                if(entry.Length<=131072){
+                    string path=File.ReadAllText(file,Encoding.UTF8);
+                    NotifyMainWeb(new {type="open-markdown",path=path});
+                }
+                File.Delete(file);
+            }
+        }catch(IOException){Program.Trace("Markdown open request could not be read");}
+        catch(UnauthorizedAccessException){Program.Trace("Markdown open request access denied");}
+    }
     internal void SyncTrayFloatState(bool enabled){if(trayFloatItem!=null)trayFloatItem.Checked=enabled;}
     internal void OpenMainAt(string targetPage){
         ShowNotebook();
         if(web.CoreWebView2==null)return;
-        if(targetPage=="floating-settings")NotifyMainWeb(new {type="open-floating-settings"});
+        if(targetPage=="companion-memory"||targetPage=="companion-models")NotifyMainWeb(new {type="open-"+targetPage});
+        else if(targetPage=="floating-settings")NotifyMainWeb(new {type="open-floating-settings"});
         else if(!string.IsNullOrEmpty(targetPage))web.ExecuteScriptAsync("if(typeof page==='function')page('"+targetPage.Replace("'","")+"');");
     }
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    static extern int SHQueryUserNotificationState(out int state);
+    DateTime puppyLastNotice=DateTime.MinValue;
     bool printingNote;
     bool applyingUpdate;
     void WindowCommand(object sender,CoreWebView2WebMessageReceivedEventArgs e){
         // Only the exact local application origin may operate this native window.
         Uri source;if(!Uri.TryCreate(e.Source,UriKind.Absolute,out source)||source.GetLeftPart(UriPartial.Authority)!=url)return;
         string command;try{command=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
-        if(command=="minimize")WindowState=FormWindowState.Minimized;
+        if(command!=null && command.StartsWith("puppy-notice:",StringComparison.Ordinal)){
+            int count, mode;
+            if(Program.Flag("qa")=="" && tray!=null && !Visible && int.TryParse(command.Substring(13),out count)
+                && count>0 && (DateTime.Now-puppyLastNotice).TotalMinutes>=60
+                && SHQueryUserNotificationState(out mode)==0 && mode==5){
+                tray.ShowBalloonTip(2800,"Puppy Assistant","我给你留了 "+count+" 条小提醒。忙完了点点我，咱们一起看。",ToolTipIcon.Info);
+                puppyLastNotice=DateTime.Now;
+            }
+        }
+        else if(command=="minimize")Native.ShowWindow(Handle,6); // SW_MINIMIZE
         else if(command=="maximize")ToggleMaximize();
         else if(command=="close")Close(); // Existing close-to-tray behavior preserves live drafts.
+        else if(command=="companion-happy"){if(floatingHost!=null)floatingHost.ReplyReaction();}
+        else if(command=="partner-check")CheckPartnerSwitch();
         else if(command=="floating-sync"){if(floatingHost!=null)BeginInvoke((Action)(()=>floatingHost.SyncFromBackend()));}
         else if(command=="floating-reset-position"){if(floatingHost!=null)BeginInvoke((Action)(()=>floatingHost.ResetPosition()));}
         else if(command=="apply-update"){BeginInvoke((Action)(()=>ApplyDownloadedUpdate()));}
+        else if(command=="markdown-ready"){markdownReady=true;DeliverMarkdownRequests();}
         else if(command!=null&&command.StartsWith("notes-pdf:",StringComparison.Ordinal)){
             string title=command.Substring("notes-pdf:".Length);
             BeginInvoke((Action)(()=>PrintNotePdf(title)));
         }
         else if(command=="drag"){Native.ReleaseCapture();Native.SendMessage(Handle,0xA1,new IntPtr(2),IntPtr.Zero);}
-        else if(command!=null&&command.StartsWith("resize-")&&WindowState!=FormWindowState.Maximized){
-            var edges=new Dictionary<string,int>{{"w",10},{"e",11},{"n",12},{"nw",13},{"ne",14},{"s",15},{"sw",16},{"se",17}};
-            int hit;if(edges.TryGetValue(command.Substring(7),out hit)){Native.ReleaseCapture();Native.SendMessage(Handle,0xA1,new IntPtr(hit),IntPtr.Zero);}
-        }
+
     }
     void PublishUpdateResult(bool ok,string message){
         if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsJson(
@@ -310,7 +449,53 @@ internal class NotebookForm:Form {
                 Program.Json.Serialize(new {type="notes-pdf-result",ok=ok,message=message}));
         }
     }
-    internal void ShowNotebook(){Program.Trace("show notebook");Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+    void RestoreNotebook(){
+        if(Native.IsIconic(Handle))Native.ShowWindow(Handle,9); // SW_RESTORE preserves restore-to-maximized
+        RecoverWindow();
+        PublishWindowState();
+    }
+    internal void ShowNotebook(){
+        Program.Trace("show notebook");
+        if(!Visible)Show();
+        RestoreNotebook();
+        Activate();
+        Native.SetForegroundWindow(Handle);
+    }
+    async Task TestWindowButtons(string report){
+        // Exercise the WebView title bar and the native shell restore message on real monitors.
+        var checks=new List<object>();
+        Rectangle saved=Bounds;
+        Opacity=0;
+        try{
+            foreach(Screen screen in Screen.AllScreens){
+                var work=screen.WorkingArea;
+                foreach(bool maximize in new[]{false,true}){
+                    WindowState=FormWindowState.Normal;
+                    Bounds=FitToWorkArea(work,new Size(960,640));
+                    await Task.Delay(180);
+                    if(maximize){
+                        await web.ExecuteScriptAsync("document.querySelector('[data-window=maximize]').click()");
+                        await Task.Delay(260);
+                    }
+                    var before=Bounds;
+                    await web.ExecuteScriptAsync("document.querySelector('[data-window=minimize]').click()");
+                    await Task.Delay(260);
+                    bool minimized=Native.IsIconic(Handle);
+                    Native.SendMessage(Handle,0x0112,new IntPtr(0xf120),IntPtr.Zero);
+                    await Task.Delay(320);
+                    bool live=await web.ExecuteScriptAsync("!!document.querySelector('.matrix') && innerWidth>0 && innerHeight>0 && document.visibilityState==='visible'")=="true";
+                    checks.Add(new {screen=screen.DeviceName,maximize,minimized,live,bounds=Bounds.ToString(),
+                        pass=minimized && live && !Native.IsIconic(Handle) && Bounds==before && work.Contains(Bounds)
+                            && (maximize ? Bounds==work : WindowState==FormWindowState.Normal)});
+                }
+            }
+        }finally{
+            WindowState=FormWindowState.Normal;
+            Bounds=saved;
+            Opacity=1;
+            File.WriteAllText(report,Program.Json.Serialize(checks),Encoding.UTF8);
+        }
+    }
     internal Dictionary<string,object> Get(string path){using(WebClient client=new WebClient()){client.Proxy=null;client.Encoding=Encoding.UTF8;return Program.Json.Deserialize<Dictionary<string,object>>(client.DownloadString(url+path));}}
     internal Dictionary<string,object> PostJson(string path,object payload){
         using(WebClient client=new WebClient()){
@@ -343,7 +528,7 @@ internal class NotebookForm:Form {
         web.CoreWebView2.WebMessageReceived+=WindowCommand;
         Resize+=(s,e)=>PublishWindowState();
         web.CoreWebView2.Settings.AreDevToolsEnabled=Program.Flag("qa")!="";web.CoreWebView2.Settings.IsStatusBarEnabled=false;web.CoreWebView2.Settings.IsZoomControlEnabled=true;
-        web.CoreWebView2.NavigationStarting+=(s,e)=>{if(!e.Uri.StartsWith(url+"/",StringComparison.OrdinalIgnoreCase)&&e.Uri!="about:blank"){e.Cancel=true;if(e.Uri.StartsWith("https://")||e.Uri.StartsWith("http://"))Process.Start(new ProcessStartInfo(e.Uri){UseShellExecute=true});}};
+        web.CoreWebView2.NavigationStarting+=(s,e)=>{if(!e.Uri.StartsWith(url+"/",StringComparison.OrdinalIgnoreCase)&&e.Uri!="about:blank"){e.Cancel=true;if(e.Uri.StartsWith("https://")||e.Uri.StartsWith("http://"))Process.Start(new ProcessStartInfo(e.Uri){UseShellExecute=true});}else markdownReady=false;};
         web.CoreWebView2.NewWindowRequested+=(s,e)=>{e.Handled=true;if(e.Uri.StartsWith("https://")||e.Uri.StartsWith("http://"))Process.Start(new ProcessStartInfo(e.Uri){UseShellExecute=true});};
         web.CoreWebView2.DownloadStarting+=(s,e)=>{string folder=Path.Combine(data,"exports");Directory.CreateDirectory(folder);string name=Path.GetFileName(e.ResultFilePath);string path=Path.Combine(folder,name);if(File.Exists(path))path=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+Path.GetExtension(name));e.ResultFilePath=path;};
         web.NavigationCompleted+=async(s,e)=>{
@@ -351,29 +536,38 @@ internal class NotebookForm:Form {
             token=await web.ExecuteScriptAsync("document.querySelector('meta[name=workbench-token]').content");token=Program.Json.Deserialize<string>(token);
             PublishWindowState();
             if(floatingHost==null&&(Program.Flag("qa")==""||Program.Flag("qa-floating")!="")){
-                floatingHost=new FloatingWidgetHost(this,webEnv,url);
-                await floatingHost.InitializeAsync();
+                Program.ResetFloatingLog();
+                var candidate=new FloatingWidgetHost(this,webEnv,url);
+                floatingHost=candidate;
+                try {
+                    await candidate.InitializeAsync();
+                } catch(Exception fex) {
+                    Program.LogFloating("init-exception: "+fex);
+                    if(floatingHost==candidate){floatingHost=null;try{candidate.Dispose();}catch{}}
+                }
             }
             if(Program.Flag("qa")=="")return;
             string qaPage=Program.Flag("qa-page");
-            string qaReadyScript=qaPage=="appearance"?"Boolean(document.querySelector('.pearl-theme-grid'))":qaPage=="floating"?"Boolean(document.querySelector('.float-preview-pill'))":qaPage=="templates"?"Boolean(document.querySelector('#v22-template-body'))":qaPage=="projects"?"Boolean(document.querySelector('.project-detail'))":qaPage=="notes"?"Boolean(document.querySelector('[data-drop-folder]'))":"Boolean(document.querySelector('.day-strip') && document.querySelector('.matrix-head h2')?.textContent==='今日事项')";
+            string qaReadyScript=qaPage=="writing"?"Boolean(document.querySelector('#writing-app .w-lib'))":qaPage=="appearance"?"Boolean(document.querySelector('.pearl-theme-grid'))":qaPage=="floating"?"Boolean(document.querySelector('#float-pet-preview-canvas'))":qaPage=="templates"?"Boolean(document.querySelector('#v22-template-body'))":qaPage=="projects"?"Boolean(document.querySelector('.project-detail'))":qaPage=="notes"?"Boolean(document.querySelector('[data-drop-folder]'))":"Boolean(document.querySelector('.day-strip') && document.querySelector('.matrix-head h2')?.textContent==='今日事项')";
             for(int i=0;i<100;i++){if(await web.ExecuteScriptAsync(qaReadyScript)=="true")break;await Task.Delay(100);}
             for(int i=0;i<30;i++){if(await web.ExecuteScriptAsync("document.getAnimations().some(a=>a.playState==='running') || (typeof gsap!=='undefined' && gsap.globalTimeline.getChildren(false,true,true).some(t=>t.isActive()))")=="false")break;await Task.Delay(100);}
+            if(Program.Flag("qa-window")!="")await TestWindowButtons(Program.Flag("qa-window"));
             if(Program.Flag("qa-floating")!=""&&floatingHost!=null)await floatingHost.RunQaCaptureAsync(Program.Flag("qa-floating"));
-            string proof=await web.ExecuteScriptAsync("JSON.stringify({title:document.title,page:state.page,version:state.data.product_version,days:document.querySelectorAll('.day-btn').length,datePicker:!!document.querySelector('#home-date'),heading:document.querySelector('.matrix-head h2')?.textContent,quadrants:document.querySelectorAll('.quadrant').length,data:state.data.tasks.length,notePanes:document.querySelectorAll('.notes-pane').length,overflow:document.documentElement.scrollWidth>innerWidth})");
+            string proof=await web.ExecuteScriptAsync("JSON.stringify({title:document.title,page:state.page,writingReady:!!document.querySelector('#writing-app .w-lib'),version:state.data.product_version,days:document.querySelectorAll('.day-btn').length,datePicker:!!document.querySelector('#home-date'),heading:document.querySelector('.matrix-head h2')?.textContent,quadrants:document.querySelectorAll('.quadrant').length,data:state.data.tasks.length,notePanes:document.querySelectorAll('.notes-pane').length,overflow:document.documentElement.scrollWidth>innerWidth})");
             if(Program.Flag("qa-report")!=""){var qaEvidence=Program.Json.Deserialize<Dictionary<string,object>>(Program.Json.Deserialize<string>(proof));int menuCount=0;foreach(Control c in Controls)if(c is MenuStrip)menuCount++;qaEvidence["native_menu_count"]=menuCount;qaEvidence["native_title"]=Text;File.WriteAllText(Program.Flag("qa-report"),Program.Json.Serialize(qaEvidence),Encoding.UTF8);}
             if(Program.Flag("qa-screenshot")!="")using(var stream=File.Create(Program.Flag("qa-screenshot")))await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
             if(Program.Flag("qa-download")!=""){web.CoreWebView2.DownloadStarting+=(ds,de)=>{de.DownloadOperation.StateChanged+=(os,oe)=>{if(de.DownloadOperation.State==CoreWebView2DownloadState.Completed)File.WriteAllText(Program.Flag("qa-download"),de.ResultFilePath,Encoding.UTF8);};};await web.ExecuteScriptAsync("(()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['# 离线导出验收'],{type:'text/markdown'}));a.download='离线验收.md';a.click()})()");}
             qaTimer=new System.Windows.Forms.Timer{Interval=Program.Flag("qa-floating")!=""?600:20000};qaTimer.Tick+=async(ts,te)=>{qaTimer.Stop();await ExitNotebook(true);};qaTimer.Start();
         };
-        web.CoreWebView2.Navigate(url+(Program.Flag("qa-page")=="appearance"?"/?page=settings&tab=appearance":Program.Flag("qa-page")=="floating"?"/?page=settings&tab=floating":Program.Flag("qa-page")=="templates"?"/?page=settings&tab=templates":Program.Flag("qa-page")=="projects"?"/?page=projects":Program.Flag("qa-page")=="notes"?"/?page=notes":"/"));
+        web.CoreWebView2.Navigate(url+(Program.Flag("qa-page")=="writing"?"/?page=writing":Program.Flag("qa-page")=="appearance"?"/?page=settings&tab=appearance":Program.Flag("qa-page")=="floating"?"/?page=settings&tab=floating":Program.Flag("qa-page")=="templates"?"/?page=settings&tab=templates":Program.Flag("qa-page")=="projects"?"/?page=projects":Program.Flag("qa-page")=="notes"?"/?page=notes":"/"));
     }
     async Task<bool> CanExit() {
         if(web.CoreWebView2==null)return true;
-        if(printingNote){MessageBox.Show(this,"PDF 正在导出，请等待完成。","工作笔记");return false;}
-        string dirty=await web.ExecuteScriptAsync("Boolean(state.quickDraft||state.homeLogDraft||scratchDirty()||notesDirty()||N.saving||taskReminderDirty()||state.reportDraft!==null&&state.reportEditing||typeof dossierDirty==='function'&&dossierDirty()||typeof V22!=='undefined'&&(v22TemplateDirty()||V22.reportBusy)||typeof V25!=='undefined'&&(v25SettingsDirty()||V25.busy)||document.querySelector('.daily-task-edit')||document.querySelector('dialog[open]'))");
-        if(dirty=="true"&&MessageBox.Show(this,"有尚未保存的输入。请先保存，或选择继续退出并放弃这些输入。","工作笔记",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return false;
-        try{if(Convert.ToBoolean(Get("/api/desktop/busy")["busy"])){MessageBox.Show(this,"项目资料正在处理，请等待完成后再退出或切换数据。","工作笔记");return false;}}catch(WebException){if(backend!=null&&!backend.HasExited){MessageBox.Show(this,"本地服务暂时无法响应，请稍后再退出。","工作笔记");return false;}}
+        if(printingNote){MessageBox.Show(this,"PDF 正在导出，请等待完成。","Puppy Assistant");return false;}
+        string dirty=await web.ExecuteScriptAsync("Boolean(window.PetCompanion&&PetCompanion.dirty()||state.homeLogDraft||scratchDirty()||window.Writing?.dirty()||notesDirty()||N.saving||taskReminderDirty()||state.reportDraft!==null&&state.reportEditing||typeof dossierDirty==='function'&&dossierDirty()||typeof V22!=='undefined'&&(v22TemplateDirty()||V22.reportBusy)||typeof V25!=='undefined'&&(v25SettingsDirty()||V25.busy)||taskComposerDirty()||document.querySelector('dialog[open]'))");
+        if(dirty!="true"&&floatingHost!=null&&await floatingHost.HasUnsentChat())dirty="true";
+        if(dirty=="true"&&MessageBox.Show(this,"有尚未保存的输入。请先保存，或选择继续退出并放弃这些输入。","Puppy Assistant",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return false;
+        try{if(Convert.ToBoolean(Get("/api/desktop/busy")["busy"])){MessageBox.Show(this,"项目资料正在处理，请等待完成后再退出或切换数据。","Puppy Assistant");return false;}}catch(WebException){if(backend!=null&&!backend.HasExited){MessageBox.Show(this,"本地服务暂时无法响应，请稍后再退出。","Puppy Assistant");return false;}}
         return true;
     }
     async Task StopBackend() {
@@ -391,15 +585,16 @@ internal class NotebookForm:Form {
     }
 }
 
-internal sealed class FloatingWidgetHost:IDisposable {
+internal sealed partial class FloatingWidgetHost:IDisposable {
     readonly NotebookForm owner;
     readonly CoreWebView2Environment env;
     readonly string url;
     readonly string posFile;
-    FloatingBarWindow barForm;
+    FloatingPetWindow barForm;
     QuickCaptureWindow captureForm;
     ContextMenuStrip contextMenu;
     ToolStripMenuItem orientItem;
+    readonly Dictionary<string,ToolStripMenuItem> captureItems=new Dictionary<string,ToolStripMenuItem>();
     bool disposed=false;
     string orientation="horizontal";
     string activeKind="";
@@ -411,37 +606,81 @@ internal sealed class FloatingWidgetHost:IDisposable {
         posFile=Path.Combine(Program.ConfigRoot,"floating-position.json");
         isQaOffscreen=Program.Flag("qa")!="";
         contextMenu=new ContextMenuStrip();
+        for(int i=0;i<FloatingPetWindow.Kinds.Length;i++){
+            string kind=FloatingPetWindow.Kinds[i];
+            var item=new ToolStripMenuItem(FloatingPetWindow.Labels[i],null,(s,e)=>ToggleOrOpenCapture(kind));
+            captureItems.Add(kind,item);
+            contextMenu.Items.Add(item);
+        }
+        contextMenu.Items.Add(new ToolStripSeparator());
         contextMenu.Items.Add("关闭悬浮窗",null,(s,e)=>SetEnabledFromMenu(false));
         orientItem=new ToolStripMenuItem("切换为竖向排布");
         orientItem.Click+=(s,e)=>ToggleOrientation();
         contextMenu.Items.Add(orientItem);
         contextMenu.Items.Add("自定义显示按钮…",null,(s,e)=>{HideCapture();owner.OpenMainAt("floating-settings");});
         contextMenu.Items.Add(new ToolStripSeparator());
-        contextMenu.Items.Add("打开工作笔记",null,(s,e)=>{HideCapture();owner.ShowNotebook();});
+        contextMenu.Items.Add("打开 Puppy Assistant",null,(s,e)=>{HideCapture();owner.ShowNotebook();});
+        contextMenu.Closed+=(s,e)=>{if(barForm!=null)barForm.SetMenuOpen(false);};
     }
 
     internal async Task InitializeAsync() {
         if(disposed)return;
-        barForm=new FloatingBarWindow(this,isQaOffscreen);
+        foreach(var sc in Screen.AllScreens){
+            Program.LogFloating("screen "+sc.DeviceName+" primary="+sc.Primary+" work="+sc.WorkingArea);
+        }
+        barForm=new FloatingPetWindow(this,isQaOffscreen);
+        SetupSpeech();
         captureForm=new QuickCaptureWindow(this,isQaOffscreen);
         Point startPos=LoadSavedPosition(barForm.Size);
         barForm.Location=startPos;
         // Create handles cleanly without activating or stealing foreground focus.
         var _h1=barForm.Handle;
         var _h2=captureForm.Handle;
-        await barForm.InitWebAsync(env,url);
-        await captureForm.InitWebAsync(env,url);
+        // Show the native desktop pet immediately without blocking on hidden WebView2 initialization.
+        SyncFromBackend();
+        try {
+            await captureForm.InitWebAsync(env,url);
+            Program.LogFloating("capture-web-ready");
+        } catch(Exception cex) {
+            Program.LogFloating("capture-web-error: "+cex.GetType().Name+" "+cex.Message);
+        }
     }
 
-    Point DefaultPosition(Size size) {
+    Rectangle ActiveWorkArea(bool preferCursor) {
+        if(preferCursor){
+            return Screen.FromPoint(Cursor.Position).WorkingArea;
+        }
+        if(owner!=null&&owner.IsHandleCreated&&owner.Visible&&owner.WindowState!=FormWindowState.Minimized){
+            return Screen.FromControl(owner).WorkingArea;
+        }
+        return Screen.PrimaryScreen.WorkingArea;
+    }
+
+    Point DefaultPosition(Size size,bool preferCursor=false) {
         if(isQaOffscreen)return new Point(-18000,-18000);
-        Rectangle area=Screen.PrimaryScreen.WorkingArea;
-        return new Point(Math.Max(area.Left+12,area.Right-size.Width-24),Math.Max(area.Top+24,area.Top+140));
+        Rectangle area=ActiveWorkArea(preferCursor);
+        return new Point(Math.Max(area.Left+12,area.Right-size.Width-24),Math.Max(area.Top+12,area.Bottom-size.Height-22));
+    }
+
+    bool IsRectReasonablyOnAnyScreen(Rectangle rect) {
+        foreach(var sc in Screen.AllScreens){
+            Rectangle inter=Rectangle.Intersect(rect,sc.WorkingArea);
+            if(inter.Width>=120&&inter.Height>=90)return true;
+        }
+        return false;
     }
 
     Point ClampPosition(Point pt,Size size) {
         if(isQaOffscreen)return new Point(-18000,-18000);
-        Rectangle area=Screen.FromPoint(new Point(pt.X+size.Width/2,pt.Y+size.Height/2)).WorkingArea;
+        Rectangle candidate=new Rectangle(pt,size);
+        Screen target=null;
+        int bestArea=0;
+        foreach(var sc in Screen.AllScreens){
+            Rectangle inter=Rectangle.Intersect(candidate,sc.WorkingArea);
+            int overlap=inter.Width*inter.Height;
+            if(overlap>bestArea){bestArea=overlap;target=sc;}
+        }
+        Rectangle area=target!=null?target.WorkingArea:ActiveWorkArea(false);
         int x=Math.Max(area.Left+4,Math.Min(pt.X,area.Right-size.Width-4));
         int y=Math.Max(area.Top+4,Math.Min(pt.Y,area.Bottom-size.Height-4));
         return new Point(x,y);
@@ -452,11 +691,22 @@ internal sealed class FloatingWidgetHost:IDisposable {
         try{
             if(File.Exists(posFile)){
                 var dict=Program.Json.Deserialize<Dictionary<string,int>>(File.ReadAllText(posFile,Encoding.UTF8));
-                if(dict!=null&&dict.ContainsKey("x")&&dict.ContainsKey("y"))
-                    return ClampPosition(new Point(dict["x"],dict["y"]),size);
+                if(dict!=null&&dict.ContainsKey("x")&&dict.ContainsKey("y")){
+                    Point raw=new Point(dict["x"],dict["y"]);
+                    if(IsRectReasonablyOnAnyScreen(new Rectangle(raw,size))){
+                        Point clamped=ClampPosition(raw,size);
+                        Program.LogFloating("load-pos raw="+raw+" clamped="+clamped);
+                        return clamped;
+                    }
+                    Program.LogFloating("load-pos-discarded-offscreen raw="+raw);
+                }
             }
-        }catch{}
-        return DefaultPosition(size);
+        }catch(Exception ex){
+            Program.LogFloating("load-pos-error: "+ex.Message);
+        }
+        Point def=DefaultPosition(size,false);
+        Program.LogFloating("load-pos-default "+def);
+        return def;
     }
 
     internal void SaveCurrentPosition() {
@@ -469,15 +719,50 @@ internal sealed class FloatingWidgetHost:IDisposable {
     }
 
     internal void ResetPosition() {
+        RecallToActiveScreen(false);
+    }
+
+    internal void RecallToActiveScreen(bool preferCursor) {
         if(disposed||barForm==null)return;
-        barForm.Location=DefaultPosition(barForm.Size);
+        try{
+            var updated=owner.PostJson("/api/floating-widget",new Dictionary<string,object>{{"enabled",true}});
+            ApplySettings(updated);
+            owner.NotifyMainWeb(new {type="floating-updated",settings=updated});
+        }catch{}
+        barForm.Location=DefaultPosition(barForm.Size,preferCursor);
         SaveCurrentPosition();
+        barForm.TriggerHelloHop();
+        Program.LogFloating("recalled loc="+barForm.Location+" preferCursor="+preferCursor+" visible="+barForm.Visible);
+        if(captureForm!=null&&captureForm.Visible)PositionCaptureNextToBar();
+    }
+
+    internal void FinishPetMove(bool save) {
+        if(disposed||barForm==null||isQaOffscreen)return;
+        barForm.Location=ClampPosition(barForm.Location,barForm.Size);
+        if(save)SaveCurrentPosition();
         if(captureForm!=null&&captureForm.Visible)PositionCaptureNextToBar();
     }
 
     internal void SyncFromBackend() {
         if(disposed)return;
-        if(barForm!=null)barForm.PostSync();
+        try{
+            var info=owner.Get("/api/floating-widget");
+            var profile=(Dictionary<string,object>)info["companion"];
+            barForm.SetPortrait(owner.PortraitFolder,Convert.ToString(profile["partner"]),Convert.ToString(profile["kind"])=="human");
+            orientItem.Visible=Convert.ToString(profile["kind"])!="human";
+            ConfigureCompanion(profile);
+            if(info.ContainsKey("partners"))PartnerChoices(info["partners"]);
+            if(info.ContainsKey("appearance")&&info["appearance"] is Dictionary<string,object>&&barForm!=null){
+                var app=(Dictionary<string,object>)info["appearance"];
+                string theme=app.ContainsKey("theme")?Convert.ToString(app["theme"]):"";
+                string liquid=app.ContainsKey("liquid_style")?Convert.ToString(app["liquid_style"]):"";
+                barForm.SetAppearance(theme,liquid);
+            }
+            ApplySettings((Dictionary<string,object>)info["settings"]);
+        }catch(Exception ex){
+            Program.Trace("floating settings: "+ex.GetType().Name);
+            Program.LogFloating("sync-error: "+ex.GetType().Name+" "+ex.Message);
+        }
         if(captureForm!=null&&captureForm.Visible)captureForm.PostSync();
     }
 
@@ -485,7 +770,7 @@ internal sealed class FloatingWidgetHost:IDisposable {
         if(disposed)return;
         try{
             var updated=owner.PostJson("/api/floating-widget",new Dictionary<string,object>{{"enabled",enabled}});
-            ApplyBarState(enabled,barForm.LogicalWidth,barForm.LogicalHeight,orientation);
+            ApplySettings(updated);
             owner.NotifyMainWeb(new {type="floating-updated",settings=updated});
         }catch{}
     }
@@ -495,40 +780,53 @@ internal sealed class FloatingWidgetHost:IDisposable {
         string next=orientation=="vertical"?"horizontal":"vertical";
         try{
             var updated=owner.PostJson("/api/floating-widget",new Dictionary<string,object>{{"orientation",next}});
-            SyncFromBackend();
+            ApplySettings(updated);
             owner.NotifyMainWeb(new {type="floating-updated",settings=updated});
         }catch{}
     }
 
-    internal void ApplyBarState(bool enabled,int logicalW,int logicalH,string orient) {
+    void ApplySettings(Dictionary<string,object> settings) {
         if(disposed||barForm==null)return;
-        orientation=orient??"horizontal";
+        bool enabled=Convert.ToBoolean(settings["enabled"]);
+        orientation=Convert.ToString(settings["orientation"]);
+        var chosen=new List<string>();
+        foreach(object value in (System.Collections.IEnumerable)settings["buttons"]){
+            string kind=Convert.ToString(value);
+            if(captureItems.ContainsKey(kind))chosen.Add(kind);
+        }
+        foreach(var item in captureItems)item.Value.Visible=chosen.Contains(item.Key);
         if(orientItem!=null)orientItem.Text=orientation=="vertical"?"切换为横向排布":"切换为竖向排布";
         owner.SyncTrayFloatState(enabled);
-        barForm.UpdateLogicalSize(logicalW,logicalH);
-        if(!isQaOffscreen)barForm.Location=ClampPosition(barForm.Location,barForm.Size);
+        barForm.Configure(orientation,chosen.ToArray());
+        FinishPetMove(false);
+        bool wasVisible=barForm.Visible;
         if(enabled){
-            if(!barForm.Visible)Native.ShowWindow(barForm.Handle,4 /* SW_SHOWNOACTIVATE */);
-            barForm.Visible=true;
-            Native.SetWindowPos(barForm.Handle,Native.HWND_TOPMOST,0,0,0,0,0x0001|0x0002|0x0010|0x0040);
+            if(!isQaOffscreen&&!IsRectReasonablyOnAnyScreen(new Rectangle(barForm.Location,barForm.Size))){
+                barForm.Location=DefaultPosition(barForm.Size,false);
+                SaveCurrentPosition();
+            }
+            barForm.EnsureVisibleTopMost();
+            if(!wasVisible&&!isQaOffscreen)barForm.TriggerHelloHop();
         }else{
-            HideCapture();
+            StopTalking();HideCapture();
             barForm.Hide();
         }
+        Program.LogFloating("apply enabled="+enabled+" orient="+orientation+" loc="+barForm.Location+" size="+barForm.Size+" visible="+barForm.Visible+" dpi="+barForm.DeviceDpi);
     }
 
     internal void ShowBarMenu() {
         if(disposed||isQaOffscreen)return;
+        barForm.SetMenuOpen(true);
         contextMenu.Show(Cursor.Position);
     }
 
     internal void ToggleOrOpenCapture(string kind) {
-        if(disposed||captureForm==null)return;
+        if(disposed||captureForm==null||captureBusy)return;
         if(captureForm.Visible&&activeKind==kind){
             HideCapture();
             return;
         }
-        activeKind=kind;
+        StopTalking();activeKind=kind;
         if(barForm!=null)barForm.SetActiveKind(kind);
         PositionCaptureNextToBar();
         if(!captureForm.Visible)captureForm.Show();
@@ -543,14 +841,15 @@ internal sealed class FloatingWidgetHost:IDisposable {
         if(disposed||barForm==null||captureForm==null)return;
         if(isQaOffscreen){captureForm.Location=new Point(-17500,-17500);return;}
         Rectangle work=Screen.FromControl(barForm).WorkingArea;
+        Rectangle pet=barForm.ScreenPetBounds;
         int gap=8;
         int x,y;
-        if(orientation=="vertical"){
-            x=(barForm.Right+gap+captureForm.Width<=work.Right)?barForm.Right+gap:barForm.Left-captureForm.Width-gap;
-            y=barForm.Top;
+        if(orientation=="vertical"&&orientItem.Visible){
+            x=(pet.Right+gap+captureForm.Width<=work.Right)?pet.Right+gap:pet.Left-captureForm.Width-gap;
+            y=pet.Top;
         }else{
-            x=(barForm.Left+captureForm.Width<=work.Right)?barForm.Left:barForm.Right-captureForm.Width;
-            y=(barForm.Bottom+gap+captureForm.Height<=work.Bottom)?barForm.Bottom+gap:barForm.Top-captureForm.Height-gap;
+            x=(pet.Left+captureForm.Width<=work.Right)?pet.Left:pet.Right-captureForm.Width;
+            y=(pet.Bottom+gap+captureForm.Height<=work.Bottom)?pet.Bottom+gap:pet.Top-captureForm.Height-gap;
         }
         x=Math.Max(work.Left+6,Math.Min(x,work.Right-captureForm.Width-6));
         y=Math.Max(work.Top+6,Math.Min(y,work.Bottom-captureForm.Height-6));
@@ -563,6 +862,7 @@ internal sealed class FloatingWidgetHost:IDisposable {
         if(captureForm.Visible)PositionCaptureNextToBar();
     }
 
+    internal void ReplyReaction(){if(!disposed)barForm.React("happy");}
     internal void SetCaptureBusy(bool busy) { captureBusy=busy; }
 
     internal void OnCaptureDeactivated() {
@@ -583,6 +883,22 @@ internal sealed class FloatingWidgetHost:IDisposable {
         owner.NotifyMainWeb(new {type="floating-data-saved",kind=kind});
     }
 
+    internal async Task<bool> HasUnsentChat(){
+        if(bubble!=null&&bubble.Dirty)return true;
+        return captureForm!=null && captureForm.IsWebReady &&
+            await captureForm.Web.ExecuteScriptAsync("Boolean(window.PetCompanion&&PetCompanion.dirty())")=="true";
+    }
+    internal void OpenPrivate(){
+        HideCapture();owner.ShowNotebook();owner.NotifyMainWeb(new {type="open-private"});
+    }
+    internal void OpenPuppy(string value) {
+        HideCapture();
+        owner.ShowNotebook();
+        string tab=value.StartsWith("tab:")?value.Substring(4):"";
+        if(tab!="" && tab!="brief" && tab!="follow" && tab!="results" && tab!="tasks")return;
+        owner.NotifyMainWeb(new {type="puppy-open",tab=tab,text=value.StartsWith("text:")?value.Substring(5):""});
+    }
+
     internal void OpenMainFromCapture(string page) {
         HideCapture();
         owner.OpenMainAt(page);
@@ -590,126 +906,68 @@ internal sealed class FloatingWidgetHost:IDisposable {
 
     internal async Task RunQaCaptureAsync(string outDir) {
         Directory.CreateDirectory(outDir);
-        for(int i=0;i<60;i++){if(barForm.IsWebReady&&captureForm.IsWebReady)break;await Task.Delay(100);}
+        for(int i=0;i<60;i++){if(captureForm.IsWebReady)break;await Task.Delay(100);}
         await Task.Delay(250);
-        using(var s1=File.Create(Path.Combine(outDir,"floating-bar-3btn.png")))
-            await barForm.Web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,s1);
-        ToggleOrOpenCapture("task");
-        await Task.Delay(250);
-        using(var s2=File.Create(Path.Combine(outDir,"floating-capture-task.png")))
-            await captureForm.Web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,s2);
-        ToggleOrOpenCapture("requirement");
-        await Task.Delay(250);
-        using(var s3=File.Create(Path.Combine(outDir,"floating-capture-req.png")))
-            await captureForm.Web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,s3);
-        string barInfo=await barForm.Web.ExecuteScriptAsync("JSON.stringify({buttons:document.querySelectorAll('.float-btn').length,w:innerWidth,h:innerHeight})");
-        File.WriteAllText(Path.Combine(outDir,"floating-qa.json"),Program.Json.Deserialize<string>(barInfo),Encoding.UTF8);
+        barForm.SaveQaScenario(Path.Combine(outDir,"floating-pet-lie.png"),"lie");
+        barForm.SaveQaScenario(Path.Combine(outDir,"floating-pet-play.png"),"play");
+        barForm.SaveQaScenario(Path.Combine(outDir,"floating-pet-walk.png"),"walk");
+        barForm.SaveQaScenario(Path.Combine(outDir,"floating-pet-chase.png"),"chase");
+        barForm.SaveQaScenario(Path.Combine(outDir,"floating-pet-gaze-left.png"),"gaze_left");
+        barForm.SaveQaScenario(Path.Combine(outDir,"floating-pet-gaze-center.png"),"gaze_center");
+        barForm.SaveQaScenario(Path.Combine(outDir,"floating-pet-gaze-right.png"),"gaze_right");
+        barForm.SaveQaScenario(Path.Combine(outDir,"floating-pet-hover-dark.png"),"hover_dark");
+        var captureIcons=new List<string>();
+        foreach(string kind in FloatingPetWindow.Kinds){
+            ToggleOrOpenCapture(kind);
+            string icon=null;
+            for(int i=0;i<40;i++){
+                string json=await captureForm.Web.ExecuteScriptAsync("document.querySelector('.capture-lead-icon use')?.getAttribute('href') || ''");
+                icon=Program.Json.Deserialize<string>(json);
+                if(icon=="#i-ft-"+kind)break;
+                await Task.Delay(50);
+            }
+            captureIcons.Add(icon);
+            using(var image=File.Create(Path.Combine(outDir,"floating-capture-"+kind+".png")))
+                await captureForm.Web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
+        }
+        if(Program.Flag("qa-puppy")!=""){
+            HideCapture();
+            barForm.QaMotion(outDir);
+            PetSpeech.TestDraft();
+            string qaText="今天想聊什么呀？";
+            if(Program.Flag("qa-companion")!="" && Program.Flag("qa")!="" && Program.Flag("data-dir")!=""){
+                due=DateTime.MinValue;SpeechTick();
+                for(int i=0;i<120&&speaking;i++)await Task.Delay(50);
+                if(!bubble.Visible)throw new Exception("Companion did not present an eligible utterance");
+            }else bubble.Present(qaText,barForm.HeadPoint,true);
+            using(var shot=new Bitmap(bubble.Width,bubble.Height)){bubble.DrawToBitmap(shot,bubble.ClientRectangle);shot.Save(Path.Combine(outDir,"companion-bubble.png"),System.Drawing.Imaging.ImageFormat.Png);}
+            bubble.Expand();
+            using(var shot=new Bitmap(bubble.Width,bubble.Height)){bubble.DrawToBitmap(shot,bubble.ClientRectangle);shot.Save(Path.Combine(outDir,"companion-inline.png"),System.Drawing.Imaging.ImageFormat.Png);}
+            if(Program.Flag("qa-companion")!="" && Program.Flag("qa")!="" && Program.Flag("data-dir")!=""){
+                bubble.TestReply("你自己玩吧");
+                for(int i=0;i<100&&replying;i++)await Task.Delay(50);
+                if(bubble.Dirty||captureForm.Visible)throw new Exception("Inline reply failed");
+                using(var shot=new Bitmap(bubble.Width,bubble.Height)){bubble.DrawToBitmap(shot,bubble.ClientRectangle);shot.Save(Path.Combine(outDir,"companion-answer.png"),System.Drawing.Imaging.ImageFormat.Png);}
+            }
+            bubble.Hide();
+            ToggleOrOpenCapture("puppy");
+            await Task.Delay(650);
+            using(var image=File.Create(Path.Combine(outDir,"puppy-panel.png")))
+                await captureForm.Web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
+        }
+        File.WriteAllText(Path.Combine(outDir,"floating-qa.json"),
+            Program.Json.Serialize(new {w=barForm.Width,h=barForm.Height,captureIcons=captureIcons,
+                settings=owner.Get("/api/floating-widget")["settings"]}),Encoding.UTF8);
         HideCapture();
     }
 
     public void Dispose() {
         if(disposed)return;
         disposed=true;
+        speechClock.Dispose();if(bubble!=null)bubble.Dispose();
         try{if(captureForm!=null){captureForm.AllowDisposeClose=true;captureForm.Close();captureForm.Dispose();captureForm=null;}}catch{}
-        try{if(barForm!=null){barForm.AllowDisposeClose=true;barForm.Close();barForm.Dispose();barForm=null;}}catch{}
+        try{if(barForm!=null){barForm.Dispose();barForm=null;}}catch{}
         try{if(contextMenu!=null)contextMenu.Dispose();}catch{}
-    }
-}
-
-internal sealed class FloatingBarWindow:Form {
-    readonly FloatingWidgetHost host;
-    internal readonly WebView2 Web=new WebView2();
-    internal bool IsWebReady=false;
-    internal bool AllowDisposeClose=false;
-    internal int LogicalWidth=128,LogicalHeight=40;
-
-    internal FloatingBarWindow(FloatingWidgetHost ownerHost,bool qaOffscreen) {
-        host=ownerHost;
-        Text="工作笔记悬浮栏";
-        FormBorderStyle=FormBorderStyle.None;
-        ShowInTaskbar=false;
-        TopMost=true;
-        StartPosition=FormStartPosition.Manual;
-        BackColor=Color.Black;
-        Size=ScaleSize(LogicalWidth,LogicalHeight);
-        if(qaOffscreen)Location=new Point(-18000,-18000);
-        Web.Dock=DockStyle.Fill;
-        Web.DefaultBackgroundColor=Color.Transparent;
-        Controls.Add(Web);
-        FormClosing+=(s,e)=>{if(!AllowDisposeClose&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;host.SetEnabledFromMenu(false);}};
-    }
-
-    protected override bool ShowWithoutActivation { get { return true; } }
-    protected override CreateParams CreateParams {
-        get {
-            var cp=base.CreateParams;
-            cp.ExStyle|=0x00000080 /* WS_EX_TOOLWINDOW */ | 0x08000000 /* WS_EX_NOACTIVATE */ | 0x00000008 /* WS_EX_TOPMOST */;
-            return cp;
-        }
-    }
-    protected override void OnHandleCreated(EventArgs e) {
-        base.OnHandleCreated(e);
-        Native.ApplyLiquidGlassWindow(Handle,Width,Height);
-    }
-    protected override void OnPaintBackground(PaintEventArgs e) {
-        e.Graphics.Clear(Color.Black);
-    }
-    protected override void WndProc(ref Message m) {
-        if(m.Msg==0x0021 /* WM_MOUSEACTIVATE */){m.Result=new IntPtr(3 /* MA_NOACTIVATE */);return;}
-        if(m.Msg==0x0232 /* WM_EXITSIZEMOVE */){host.SaveCurrentPosition();host.PositionCaptureNextToBar();}
-        base.WndProc(ref m);
-    }
-
-    Size ScaleSize(int w,int h) {
-        double factor=(DeviceDpi>0?DeviceDpi:96)/96.0;
-        return new Size((int)Math.Ceiling(w*factor),(int)Math.Ceiling(h*factor));
-    }
-
-    internal void UpdateLogicalSize(int w,int h) {
-        LogicalWidth=w;LogicalHeight=h;
-        Size target=ScaleSize(w,h);
-        if(Size!=target){
-            Size=target;
-            if(IsHandleCreated)Native.ApplyLiquidGlassWindow(Handle,Width,Height);
-        }
-    }
-
-    internal async Task InitWebAsync(CoreWebView2Environment env,string baseUrl) {
-        await Web.EnsureCoreWebView2Async(env);
-        Web.CoreWebView2.Settings.AreDevToolsEnabled=false;
-        Web.CoreWebView2.Settings.IsStatusBarEnabled=false;
-        Web.CoreWebView2.Settings.IsZoomControlEnabled=false;
-        Web.CoreWebView2.Settings.AreDefaultContextMenusEnabled=false;
-        Web.CoreWebView2.WebMessageReceived+=(s,e)=>{
-            Uri src;if(!Uri.TryCreate(e.Source,UriKind.Absolute,out src)||src.GetLeftPart(UriPartial.Authority)!=baseUrl)return;
-            string msg;try{msg=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
-            if(msg=="float-drag"){
-                BeginInvoke((Action)(()=>{Native.ReleaseCapture();Native.SendMessage(Handle,0xA1,new IntPtr(2),IntPtr.Zero);host.SaveCurrentPosition();host.PositionCaptureNextToBar();}));
-            }else if(msg=="float-menu"){
-                BeginInvoke((Action)(()=>host.ShowBarMenu()));
-            }else if(msg!=null&&msg.StartsWith("float-open:",StringComparison.Ordinal)){
-                string kind=msg.Substring("float-open:".Length);
-                BeginInvoke((Action)(()=>host.ToggleOrOpenCapture(kind)));
-            }else if(msg!=null&&msg.StartsWith("float-bar-state:",StringComparison.Ordinal)){
-                string[] parts=msg.Substring("float-bar-state:".Length).Split(':');
-                if(parts.Length>=4){
-                    bool en=parts[0]=="1";int w,h;
-                    if(int.TryParse(parts[1],out w)&&int.TryParse(parts[2],out h)){
-                        string orient=parts[3];
-                        BeginInvoke((Action)(()=>host.ApplyBarState(en,w,h,orient)));
-                    }
-                }
-            }
-        };
-        Web.NavigationCompleted+=(s,e)=>{if(e.IsSuccess)IsWebReady=true;};
-        Web.CoreWebView2.Navigate(baseUrl+"/floating?mode=bar");
-    }
-
-    internal void PostSync() {
-        if(Web.CoreWebView2!=null)Web.CoreWebView2.PostWebMessageAsJson("{\"type\":\"sync\"}");
-    }
-    internal void SetActiveKind(string kind) {
-        if(Web.CoreWebView2!=null)Web.CoreWebView2.PostWebMessageAsJson(Program.Json.Serialize(new {type="active-kind",kind=kind}));
     }
 }
 
@@ -718,10 +976,11 @@ internal sealed class QuickCaptureWindow:Form {
     internal readonly WebView2 Web=new WebView2();
     internal bool IsWebReady=false;
     internal bool AllowDisposeClose=false;
+    string pendingKind;
 
     internal QuickCaptureWindow(FloatingWidgetHost ownerHost,bool qaOffscreen) {
         host=ownerHost;
-        Text="工作笔记速记";
+        Text="Puppy Assistant 速记";
         FormBorderStyle=FormBorderStyle.None;
         ShowInTaskbar=false;
         TopMost=true;
@@ -772,7 +1031,14 @@ internal sealed class QuickCaptureWindow:Form {
         Web.CoreWebView2.WebMessageReceived+=(s,e)=>{
             Uri src;if(!Uri.TryCreate(e.Source,UriKind.Absolute,out src)||src.GetLeftPart(UriPartial.Authority)!=baseUrl)return;
             string msg;try{msg=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
-            if(msg=="float-close-capture")BeginInvoke((Action)(()=>host.HideCapture()));
+            if(msg!=null&&msg.StartsWith("float-puppy:",StringComparison.Ordinal)&&msg.Length<=1100)
+                BeginInvoke((Action)(()=>host.OpenPuppy(msg.Substring("float-puppy:".Length))));
+            else if(msg=="float-private-main")BeginInvoke((Action)(()=>host.OpenPrivate()));
+            else if(msg=="float-pet-happy")host.ReplyReaction();
+            else if(msg=="float-companion"||msg=="float-inbox")BeginInvoke((Action)(()=>{if(msg=="float-companion")host.StartChat();else host.ToggleOrOpenCapture("puppy");}));
+            else if(msg=="float-quick:task"||msg=="float-quick:note")
+                BeginInvoke((Action)(()=>host.ToggleOrOpenCapture(msg.Substring("float-quick:".Length))));
+            else if(msg=="float-close-capture")BeginInvoke((Action)(()=>host.HideCapture()));
             else if(msg!=null&&msg.StartsWith("float-capture-height:",StringComparison.Ordinal)){
                 int h;if(int.TryParse(msg.Substring("float-capture-height:".Length),out h))
                     BeginInvoke((Action)(()=>host.UpdateCaptureHeight(h)));
@@ -786,11 +1052,18 @@ internal sealed class QuickCaptureWindow:Form {
                 BeginInvoke((Action)(()=>host.OpenMainFromCapture(page)));
             }
         };
-        Web.NavigationCompleted+=(s,e)=>{if(e.IsSuccess)IsWebReady=true;};
+        Web.NavigationCompleted+=(s,e)=>{
+            if(!e.IsSuccess)return;
+            IsWebReady=true;
+            if(pendingKind!=null&&Visible)OpenKind(pendingKind);
+        };
         Web.CoreWebView2.Navigate(baseUrl+"/floating?mode=capture");
     }
 
     internal void OpenKind(string kind) {
+        pendingKind=kind;
+        if(!IsWebReady)return;
+        pendingKind=null;
         Web.Focus();
         if(Web.CoreWebView2!=null)Web.CoreWebView2.PostWebMessageAsJson(Program.Json.Serialize(new {type="open-capture",kind=kind}));
     }
@@ -810,6 +1083,7 @@ internal static class Native {
     [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool ReleaseCapture();
     [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
     [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr hwnd,int cmdShow);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool IsIconic(IntPtr hwnd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hwnd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool SetWindowPos(IntPtr hwnd,IntPtr hwndInsertAfter,int x,int y,int cx,int cy,uint flags);
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")] internal static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd,ref MARGINS margins);

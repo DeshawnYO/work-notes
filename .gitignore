@@ -25,11 +25,13 @@ dist/
 !/releases/windows/README.md
 !/releases/windows/*/
 /releases/windows/*/*
-!/releases/windows/*/README.md
-!/releases/windows/*/release.json
-!/releases/windows/*/SHA256.txt
-!/releases/windows/*/LICENSE
-!/releases/windows/*/NOTICE.md
+# Preserve already-tracked historical catalogs; only the current local release
+# is newly publishable. Review/update this exception when promoting a version.
+!/releases/windows/5.11.0/README.md
+!/releases/windows/5.11.0/release.json
+!/releases/windows/5.11.0/SHA256.txt
+!/releases/windows/5.11.0/LICENSE
+!/releases/windows/5.11.0/NOTICE.md
 archive/
 
 # Python / editor caches
@@ -42,6 +44,23 @@ venv/
 .idea/
 
 # Local design drafts, publication preparation and private verification evidence
+.workbuddy/
+design-demos/
+宣传素材/
+（勿删）产品设计/
+*.miora
+docs/releases/**/evidence/
+docs/requirements/**/证据/
+docs/requirements/**/参考/
+docs/requirements/工作秘书/4.0问题复核与修复任务书/
+docs/requirements/工作秘书/4.2-设计参考.png
+docs/requirements/工作秘书/方案第二版/
+docs/requirements/工作秘书/方案第三版/
+docs/requirements/工作秘书/方案第四版/
+docs/requirements/工作秘书/我的伙伴-产品方案-20261217/
+docs/requirements/工作秘书/工作笔记升级方案-工作秘书-讨论稿-20261214.*
+docs/releases/V4.1.0/
+docs/前端改版-20261016.md
 产品设计/
 发布准备/
 docs/history/
