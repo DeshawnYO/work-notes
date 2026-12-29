@@ -8,7 +8,7 @@ theme = root / 'static/notebook.css'
     '\n'.join((root / 'static' / name).read_text(encoding='utf-8') for name in (
         'base.css', 'notebook.css', 'dossier.css', 'experience.css', 'modern.css',
         'pearl-tokens.css', 'pearl.css', 'notes.css', 'liquid-glass.css', 'ink-paper.css', 'dog-assistant.css', 'puppy.css', 'workbench.css',
-        'motion.css', 'layout.css', 'writing.css',
+        'motion.css', 'layout.css', 'writing.css', 'git-workspace.css',
     )),
     encoding='utf-8',
 )

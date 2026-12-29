@@ -59,6 +59,7 @@ function rememberNotesWorkspace() {
   });
 }
 function captureNotesPosition() {
+  window.GitDesk?.capture();
   if (N.restoring) return;
   const editor = document.querySelector('#notes-editor');
   if (editor?.dataset.noteKey === noteKey(N.open)) {
@@ -73,6 +74,7 @@ function captureNotesPosition() {
   if (state.page !== 'notes') { notePreviewFormat = null; rememberNotesWorkspace(); }
 }
 function restoreNotesPosition() {
+  window.GitDesk?.restore();
   const editor = document.querySelector('#notes-editor');
   if (editor) {
     editor.setSelectionRange(N.position.start, N.position.end);
@@ -285,6 +287,7 @@ function setNoteReadOnly(readOnly) {
 }
 
 async function openDesktopMarkdown(path) {
+  if (window.GitDesk?.active && !await GitDesk.leave()) return;
   await onNotesPage();
   if (N.busy || dossierDirty() || reportDirty() || document.querySelector('dialog[open]')) {
     throw new Error('请先完成当前编辑或关闭对话框，再打开 Markdown 文件');
@@ -350,9 +353,9 @@ function treeRows(nodes, depth = 0, shortcut = '', favoriteRoot = false) {
 }
 function notesTreeContent() {
   const [inbox, ...disks] = N.tree, favorites = visibleFavorites();
-  if (!inbox) return `<p class="notes-tree-hint" style="--depth:0">${N.ready ? '暂无可访问的文件' : '正在读取本机文件…'}</p>`;
+  if (!inbox) return (window.GitDesk?.entry() || '') + `<p class="notes-tree-hint" style="--depth:0">${N.ready ? '暂无可访问的文件' : '正在读取本机文件…'}</p>`;
   return treeRows([inbox]) + (favorites.length ? `<section class="notes-favorites" aria-label="收藏">
-    <h3>收藏</h3>${treeRows(favorites, 0, '', true)}</section>` : '') + treeRows(disks);
+    <h3>收藏</h3>${treeRows(favorites, 0, '', true)}</section>` : '') + (window.GitDesk?.entry() || '') + treeRows(disks);
 }
 const tagPalette=['#cf6262','#dc8a45','#d6ae39','#589671','#598ac2','#9472bd','#91989e'];
 const tagNames=['红','橙','黄','绿','蓝','紫','灰'];
@@ -623,6 +626,7 @@ function notesPending() {
     <button type="button" class="text-btn" data-action="notes-retry-import">重试写入</button></div>` : '';
 }
 function notesView() {
+  if (window.GitDesk?.active) return GitDesk.view();
   if (!N.ready && !N.busy) void onNotesPage();
   return `<section class="notes-workspace panel ${N.focus ? 'notes-focus' : ''}" data-mobile="${N.mobileView}" aria-label="文件管理">
     ${notesPending()}<div class="notes-columns">
@@ -1275,6 +1279,7 @@ document.addEventListener('drop', async event => {
 });
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || state.page !== 'notes' || document.querySelector('dialog[open]') || event.isComposing) return;
+  if (window.GitDesk?.active) return;
   if (event.key === 'Escape' && event.target.id === 'notes-search' && event.target.value) {
     event.preventDefault(); event.target.value = ''; queueNoteSearch('');
   } else if (event.key === 'Enter' && event.target.id === 'notes-search') {
@@ -1284,5 +1289,5 @@ document.addEventListener('keydown', event => {
   else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveNote(); }
 });
 window.addEventListener('beforeunload', event => {
-  if (scratchDirty() || notesDirty() || N.saving || N.busy) { event.preventDefault(); event.returnValue = ''; }
+  if (scratchDirty() || notesDirty() || N.saving || N.busy || window.GitDesk?.dirty()) { event.preventDefault(); event.returnValue = ''; }
 });

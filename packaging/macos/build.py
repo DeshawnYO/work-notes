@@ -22,7 +22,7 @@ BACKEND = (
     'ai_archive.py', 'app_updater.py', 'app_version.py', 'core.py', 'daily_organization.py', 'data_storage.py',
     'dog_assistant.py', 'dog_cli.py', 'agent_install.py', 'puppy.py', 'companion.py',
     'portrait.py', 'portrait_install.py', 'portrait_files.py', 'portrait_worker.py', 'portrait_rig.py', 'portrait_cloud.py',
-    'default_templates.py', 'macos_services.py', 'notes.py', 'writing.py', 'note_export.py', 'office_preview.py',
+    'default_templates.py', 'macos_services.py', 'notes.py', 'git_workspace.py', 'writing.py', 'note_export.py', 'office_preview.py',
     'project_dossier.py', 'project_requirements.py',
     'report_generation.py', 'richtext.py', 'server.py', 'v22_services.py', 'v2_data.py',
     'workbench_v2.py', 'mcp_bridge.py', 'mcp_tools.py', 'desktop_startup.py',
@@ -30,7 +30,7 @@ BACKEND = (
 CONFIG = ('build.py', 'build.sh', 'desktop.py', 'README.md',
           'requirements.txt', 'work-notes.spec')
 WEB = (
-    'app-icon.png', 'app-updater.js', 'app.js', 'appearance.js', 'companion.js', 'portrait.js', 'floating-settings.js', 'floating.css', 'floating.html', 'floating.js', 'gsap.min.js', 'index.html', 'notes.js', 'writing.js', 'note-markdown.js', 'note-preview-editor.js', 'task-reminders.js', 'reminder-actions.js', 'home-guide.js',
+    'app-icon.png', 'app-updater.js', 'app.js', 'appearance.js', 'companion.js', 'portrait.js', 'floating-settings.js', 'floating.css', 'floating.html', 'floating.js', 'gsap.min.js', 'index.html', 'notes.js', 'git-workspace.js', 'writing.js', 'note-markdown.js', 'note-preview-editor.js', 'task-reminders.js', 'reminder-actions.js', 'home-guide.js',
     'pearl.js', 'report-jobs.js', 'style.css', 'v2.js', 'v22.js',
     'v23.js', 'v25.js', 'workspace.js', 'agent-settings.js',
 )

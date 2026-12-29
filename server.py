@@ -237,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data((STATIC / path[1:]).read_bytes(), content_type='image/png')
             if path == '/floating-pet/manifest.json':
                 return self.send_data((STATIC / path[1:]).read_bytes(), content_type='application/json; charset=utf-8')
-            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/note-markdown.js", "/note-preview-editor.js", "/task-reminders.js", "/agent-settings.js", "/app-updater.js", "/companion.js", "/portrait.js", "/floating-settings.js", "/floating.js", "/floating.css", "/gsap.min.js", "/style.css", "/writing.js"):
+            if path in ("/app.js", "/v2.js", "/v22.js", "/v23.js", "/report-jobs.js", "/v25.js", "/appearance.js", "/pearl.js", "/workspace.js", "/notes.js", "/git-workspace.js", "/note-markdown.js", "/note-preview-editor.js", "/task-reminders.js", "/agent-settings.js", "/app-updater.js", "/companion.js", "/portrait.js", "/floating-settings.js", "/floating.js", "/floating.css", "/gsap.min.js", "/style.css", "/writing.js"):
                 mime = "text/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
                 return self.send_data((STATIC / path[1:]).read_bytes(), content_type=mime)
             if re.fullmatch(r'/note-vendor/[a-z-]+\.js', path):
@@ -457,6 +457,9 @@ class Handler(BaseHTTPRequestHandler):
                 project_dossier.project(query.get('project_id',''))
                 return self.send_data(project_dossier.extract_upload(query.get('name',''),self.read_body()))
             data = self.read_json() if self.command != "DELETE" else {}
+            if self.command == "POST" and path == "/api/git":
+                import git_workspace
+                return self.send_data(git_workspace.dispatch(data))
             if self.command == "POST" and path == "/api/writing":
                 import writing
                 try:

@@ -32,6 +32,13 @@ dist/
 !/releases/windows/5.11.0/SHA256.txt
 !/releases/windows/5.11.0/LICENSE
 !/releases/windows/5.11.0/NOTICE.md
+!/releases/windows/5.12.0/README.md
+!/releases/windows/5.12.0/release.json
+!/releases/windows/5.12.0/SHA256.txt
+!/releases/windows/5.12.0/LICENSE
+!/releases/windows/5.12.0/NOTICE.md
+!/releases/windows/5.12.0/preview.png
+!/releases/windows/5.12.0/compare.png
 archive/
 
 # Python / editor caches
