@@ -40,6 +40,8 @@ jobs:
           node --check static/v23.js
           node --check static/report-jobs.js
           node --check static/v25.js
+          node --check static/git-workspace.js
+          node --check scripts/test_git_browser.cjs
       - name: Verify generated stylesheet is current
         run: |
           python -B scripts/build_notebook_styles.py

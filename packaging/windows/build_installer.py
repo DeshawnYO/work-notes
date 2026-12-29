@@ -18,13 +18,13 @@ def main():
     wizard_art=stage.parent/(stage.name+'-wizard')
     wizard_art.mkdir()
     installer_art.render(ROOT, wizard_art)
-    for name in ('core.py','server.py','ai_archive.py','project_dossier.py','desktop_backend.py','data_storage.py','app_version.py','v2_data.py','richtext.py','notes.py', 'writing.py','note_export.py','office_preview.py','workbench_v2.py','v22_services.py','default_templates.py','project_requirements.py','report_generation.py','daily_organization.py','mcp_bridge.py','mcp_tools.py','desktop_startup.py','app_updater.py','dog_assistant.py','dog_cli.py', 'agent_install.py', 'portrait.py', 'portrait_install.py', 'portrait_files.py', 'portrait_worker.py', 'portrait_rig.py', 'portrait_cloud.py', 'portrait_motion.py', 'puppy.py','companion.py'):
+    for name in ('core.py','server.py','ai_archive.py','project_dossier.py','desktop_backend.py','data_storage.py','app_version.py','v2_data.py','richtext.py','notes.py', 'git_workspace.py', 'writing.py','note_export.py','office_preview.py','workbench_v2.py','v22_services.py','default_templates.py','project_requirements.py','report_generation.py','daily_organization.py','mcp_bridge.py','mcp_tools.py','desktop_startup.py','app_updater.py','dog_assistant.py','dog_cli.py', 'agent_install.py', 'portrait.py', 'portrait_install.py', 'portrait_files.py', 'portrait_worker.py', 'portrait_rig.py', 'portrait_cloud.py', 'portrait_motion.py', 'puppy.py','companion.py'):
         shutil.copy2(ROOT/name,backend/name)
     static = backend / 'static'
     static.mkdir()
     for name in ('index.html', 'floating.html', 'app-icon.png', 'dog-assistant.png', 'mist.svg', 'puppy-welcome.png', 'dog-assistant.js', 'puppy.js', 'style.css', 'floating.css', 'app.js', 'v2.js', 'v22.js',
                  'v23.js', 'v25.js', 'report-jobs.js', 'appearance.js', 'pearl.js', 'reminder-actions.js', 'home-guide.js',
-                 'workspace.js', 'notes.js', 'writing.js', 'note-markdown.js', 'note-preview-editor.js', 'task-reminders.js', 'agent-settings.js', 'app-updater.js', 'companion.js','portrait.js', 'floating-settings.js', 'floating.js', 'gsap.min.js'):
+                 'workspace.js', 'notes.js', 'git-workspace.js', 'writing.js', 'note-markdown.js', 'note-preview-editor.js', 'task-reminders.js', 'agent-settings.js', 'app-updater.js', 'companion.js','portrait.js', 'floating-settings.js', 'floating.js', 'gsap.min.js'):
         shutil.copy2(ROOT / 'static' / name, static / name)
     shutil.copytree(ROOT / 'static/note-vendor', static / 'note-vendor')
     shutil.copytree(ROOT / 'static/floating-pet', static / 'floating-pet', ignore=shutil.ignore_patterns('puppy-*.png'))
@@ -56,6 +56,7 @@ def main():
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 【一、新版使用提示】
+  • 文件管理 → Git 仓库可关联本机仓库或克隆 HTTPS、SSH 地址。需另装 Git，私有仓库使用本机凭据或 SSH。保存只写本机，推送前请核对目标分支。
   • 首页提醒按实际进展准备汇报提纲。在「工作习惯」用一句话设置时间和范围。开启「全部由 AI 自主决策」后，可自动安排跟进和核准草稿，资料外发仍需授权。
   • 在「设置 → Writing」选择文章文件夹并测试模型。随手记录可直接加入文章，新建文章时可让 AI 润色标题。
   • 删除文章需确认，确认后永久移除工作台内的作品和历史。默认保留外部 Markdown 文件。请另行备份文章目录和 assets。
